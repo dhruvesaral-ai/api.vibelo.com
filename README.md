@@ -1,0 +1,62 @@
+# Vibelo Backend
+
+Express API using TypeScript, Prisma 7, and PostgreSQL. Use Node.js 22.12 or newer on a supported LTS release.
+
+1. Run `npm install`.
+2. Copy `.env.example` to `.env` and set `DATABASE_URL` for your PostgreSQL database.
+3. Run `npm run dev` to start the server in watch mode.
+
+`GET /health` checks whether the API is running. `GET /ready` checks the PostgreSQL connection and returns HTTP 503 if it is unavailable.
+
+For local development, set `DATABASE_URL` to the `vibelo` database on the existing PostgreSQL service at `localhost:5432`.
+
+Open `/docs` for the API reference with request and response examples, or follow the link from the backend homepage.
+
+## Google sign-in
+
+Set `GOOGLE_WEB_CLIENT_ID` to the Google Web OAuth client ID. The backend verifies Google ID tokens against this audience. Set `GOOGLE_IOS_CLIENT_ID` to the iOS OAuth client ID if you are using the iOS app. These are public client IDs and no Google client secret is needed for this flow.
+
+The first Google sign-in creates the account. Access tokens expire after 15 minutes. Refresh tokens rotate on use and belong to a session that expires after 30 days. `PATCH /api/me` completes onboarding and `PUT /api/me/creator` controls creator visibility.
+
+`src/index.ts` is the entry point. `src/config.ts` loads runtime settings. Controllers and the shared Prisma client live in `src/controllers` and `src/models`.
+
+Add your data models in `prisma/schema.prisma`. After adding a model, run `npm run db:migrate -- --name init` against your development database to create and apply a migration. Apply committed migrations in deployed environments with `npm run db:deploy`.
+
+Run `npm run build` to generate the Prisma client and compile TypeScript, then `npm start` to run the compiled server.
+
+## Pricing catalog
+
+Run `npm run db:deploy` to create the pricing catalog and load the starter INR rates. Open `/pricing` for the EJS page or `GET /api/pricing` for JSON. Both accept an optional `creatorId` query parameter. Active creator rates override platform chat, voice, and video rates by product. Photos use shared packs.
+
+Chat is priced per hour for one buyer in one thread. Voice and video rates are per connected minute. A photo pack's quantity counts successful sends. All API prices are integer paise. The catalog displays offers and rates. Checkout, entitlements, and call metering are separate features.
+
+## One-to-one voice calls
+
+Configure `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE` in the backend environment and apply the migrations. Voice endpoints require a bearer access token. The auth issuer should generate tokens with `randomBytes(32).toString("base64url")`, then save their SHA-256 hex hashes and expiration in `AuthSession.accessTokenHash` and `AuthSession.accessExpiresAt`. Revoked or expired sessions cannot use the endpoints.
+
+| Method and path | Behavior |
+| --- | --- |
+| `POST /api/voice-calls` | Invite an active creator with `{ "calleeId": "<user-id>" }`. |
+| `GET /api/voice-calls/incoming` | List unexpired incoming invites. |
+| `GET /api/voice-calls/:id` | Read a call as either participant. Clients can poll while ringing or while a call is open. |
+| `POST /api/voice-calls/:id/accept` or `/decline` | Respond as the invited creator within 60 seconds. |
+| `POST /api/voice-calls/:id/token` | Issue an Agora token for a participant in an accepted call. Renew through the same endpoint before the SDK token expires. |
+| `POST /api/voice-calls/:id/end` | Cancel as the caller or end an accepted call as either participant. Clients leave the Agora channel when the call closes. |
+
+The mobile SDK joins with the returned App ID, channel, numeric UID, and token, with camera and video disabled. Calls are capped at one hour after acceptance. Ending the call blocks new tokens immediately. Previously issued tokens can remain valid for up to two minutes, so clients should leave promptly when the call state changes. The certificate stays on the server. Agora connection events, billing, push notifications, and mobile session issuance are pending.
+
+## One-to-one text chat
+
+Apply the migrations and use the same bearer access token as the voice API.
+
+| Method and path | Behavior |
+| --- | --- |
+| `POST /api/chats` | Open or reuse a thread with `{ "peerId": "<user-id>", "kind": "DIRECT" }`. Use `CREATOR` when initiating a paid thread with an active creator. |
+| `GET /api/chats` | Read the caller's inbox with last messages, newest activity first. Use `?before=<conversation-id>` for older pages. |
+| `GET /api/chats/:id` | Read a thread's send access and pass expiry. |
+| `GET /api/chats/:id/messages` | Read up to 50 messages, newest first. Use `before` for older history or `after` for reconnect catch-up in oldest-first order. |
+| `POST /api/chats/:id/messages` | Persist `{ "clientMessageId": "<uuid>", "text": "Hello" }`. Retries with the same ID and text return the existing message. |
+
+Connect the Socket.IO client with `auth: { token: accessToken }` and listen for `chat:message`. Merge delivered messages with HTTP results by message ID and sort within a thread by `sequence`. Reload history after reconnecting. Reconnect with a fresh token after access-token refresh.
+
+New direct threads addressed to active creators open through the creator flow. Existing direct threads keep their access. For a creator thread, `firstUserId` is the buyer and `secondUserId` is the creator. Confirmed checkout should create a one-hour `ChatPass` for that conversation using a unique payment reference. Both participants can send during the active window. Photo sending, checkout and creator earnings are pending.

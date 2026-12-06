@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pricing | Vibelo</title>
+    <link rel="stylesheet" href="/assets/pricing.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a class="brand" href="/pricing">Vibelo</a>
+      </div>
+    </header>
+    <main class="container">
+      <header class="heading">
+        <h1>Pricing</h1>
+        <p><%= creatorPricing ? "Rates for this creator and shared photo packs." : "Standard rates for chats, calls, and photo packs." %></p>
+      </header>
+      <% if (message) { %>
+        <p class="notice" role="status"><%= message %></p>
+      <% } else if (!offers.length) { %>
+        <p class="notice">There are no active pricing offers.</p>
+      <% } else { %>
+        <% const groups = [
+          { title: "Chat and calls", items: offers.filter(offer => offer.product !== "PHOTO_PACK") },
+          { title: "Photo packs", items: offers.filter(offer => offer.product === "PHOTO_PACK") }
+        ]; %>
+        <% groups.forEach((group, index) => { if (!group.items.length) return; %>
+          <section aria-labelledby="pricing-group-<%= index %>">
+            <h2 id="pricing-group-<%= index %>"><%= group.title %></h2>
+            <table aria-labelledby="pricing-group-<%= index %>">
+              <thead>
+                <tr>
+                  <th scope="col">Product</th>
+                  <th scope="col">Price</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% group.items.forEach(offer => { %>
+                  <tr>
+                    <th scope="row">
+                      <%= offer.product === "PHOTO_PACK" ? offer.quantity + " photos" : offer.label %>
+                      <span class="detail"><%= offer.scope %></span>
+                    </th>
+                    <td>
+                      <strong><%= formatPaise(offer.amountPaise) %></strong>
+                      <span class="detail">per <%= offer.product === "PHOTO_PACK" ? "pack" : offer.unit %></span>
+                    </td>
+                  </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </section>
+        <% }); %>
+      <% } %>
+    </main>
+  </body>
+</html>

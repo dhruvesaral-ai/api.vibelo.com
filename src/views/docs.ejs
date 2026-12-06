@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>API reference | Vibelo</title>
+    <link rel="stylesheet" href="/assets/pricing.css">
+    <link rel="stylesheet" href="/assets/docs.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a class="brand" href="/">Vibelo Backend</a>
+      </div>
+    </header>
+    <main class="container">
+      <header class="heading">
+        <h1>API reference</h1>
+        <p>Use the backend origin that serves this page as the base URL.</p>
+      </header>
+      <nav aria-label="API sections" class="docs-nav">
+        <a href="#authentication">Authentication</a>
+        <% apiGroups.forEach(group => { %>
+          <a href="#<%= group.id %>"><%= group.title %></a>
+        <% }); %>
+        <a href="#realtime">Live events</a>
+      </nav>
+      <section aria-labelledby="authentication">
+        <h2 id="authentication">Authentication</h2>
+        <p>Chat, voice, and private account routes require <code>Authorization: Bearer &lt;access-token&gt;</code>. Send JSON request bodies with <code>Content-Type: application/json</code>.</p>
+        <details class="endpoint">
+          <summary>Common JSON errors</summary>
+          <div class="endpoint-content">
+            <h3>401 Unauthorized</h3>
+            <pre><code>{ "error": "A valid access token is required." }</code></pre>
+            <h3>503 Service unavailable</h3>
+            <pre><code>{ "error": "Chat is temporarily unavailable." }</code></pre>
+            <p>The error message depends on the service. Check database connectivity if protected endpoints return 503.</p>
+          </div>
+        </details>
+      </section>
+      <% apiGroups.forEach(group => { %>
+        <section aria-labelledby="<%= group.id %>">
+          <h2 id="<%= group.id %>"><%= group.title %></h2>
+          <% if (group.bearer) { %><p class="group-note">Bearer token required</p><% } %>
+          <% group.endpoints.forEach(endpoint => { %>
+            <details class="endpoint">
+              <summary>
+                <span class="method method-<%= endpoint.method.toLowerCase() %>"><%= endpoint.method %></span>
+                <code class="route"><%= endpoint.path %></code>
+                <span class="endpoint-title"><%= endpoint.title %></span>
+              </summary>
+              <div class="endpoint-content">
+                <% if (endpoint.parameters) { %><p><%= endpoint.parameters %></p><% } %>
+                <h3>Request body</h3>
+                <% if (endpoint.body) { %>
+                  <pre><code><%= JSON.stringify(endpoint.body, null, 2) %></code></pre>
+                <% } else { %>
+                  <p>None</p>
+                <% } %>
+                <h3>Response <%= endpoint.success %></h3>
+                <pre><code><%= typeof endpoint.response === "string" ? endpoint.response : JSON.stringify(endpoint.response, null, 2) %></code></pre>
+                <% if (endpoint.errors) { %><p><%= endpoint.errors %></p><% } %>
+                <% (endpoint.additionalResponses ?? []).forEach(example => { %>
+                  <h3>Response <%= example.status %></h3>
+                  <pre><code><%= JSON.stringify(example.body, null, 2) %></code></pre>
+                <% }); %>
+              </div>
+            </details>
+          <% }); %>
+        </section>
+      <% }); %>
+      <section aria-labelledby="realtime">
+        <h2 id="realtime">Live events</h2>
+        <details class="endpoint">
+          <summary><code class="route">/socket.io/</code> <span class="endpoint-title">Chat messages</span></summary>
+          <div class="endpoint-content">
+            <p>Connect to the backend origin using Socket.IO’s default path. Supply the access token in the handshake’s <code>auth.token</code> field.</p>
+            <h3>Handshake auth</h3>
+            <pre><code><%= JSON.stringify(chatSocketExample.auth, null, 2) %></code></pre>
+            <h3>Server event <code><%= chatSocketExample.event %></code></h3>
+            <pre><code><%= JSON.stringify(chatSocketExample.payload, null, 2) %></code></pre>
+            <p>The event carries one persisted message. Send through the HTTP endpoint and use message history to catch up after reconnecting.</p>
+          </div>
+        </details>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,20 @@
+import { Router, type ErrorRequestHandler } from "express";
+import { getGoogleConfig, getMe, listPeople, logout, refreshSession, signInWithGoogle, updateCreator, updateMe } from "../controllers/account.controller.js";
+import { requireSession } from "../middleware/require-session.js";
+
+export const accountRoutes = Router();
+accountRoutes.use((_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+accountRoutes.get("/auth/config", getGoogleConfig);
+accountRoutes.post("/auth/google", signInWithGoogle);
+accountRoutes.post("/auth/refresh", refreshSession);
+accountRoutes.post("/auth/logout", logout);
+accountRoutes.get("/me", requireSession, getMe);
+accountRoutes.patch("/me", requireSession, updateMe);
+accountRoutes.put("/me/creator", requireSession, updateCreator);
+accountRoutes.get("/people", requireSession, listPeople);
+
+const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
+  console.error("Account request failed", error instanceof Error ? error.name : "");
+  response.status(503).json({ error: "Accounts are temporarily unavailable." });
+};
+accountRoutes.use(handleError);

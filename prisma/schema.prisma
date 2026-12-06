@@ -1,0 +1,170 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Gender {
+  WOMAN
+  MAN
+  NON_BINARY
+  PREFER_NOT_TO_SAY
+}
+
+enum AuthProvider {
+  GOOGLE
+}
+
+enum PricingProduct {
+  CHAT
+  VOICE
+  VIDEO
+  PHOTO_PACK
+}
+
+enum VoiceCallStatus {
+  RINGING
+  ACCEPTED
+  DECLINED
+  ENDED
+}
+
+enum ConversationKind {
+  DIRECT
+  CREATOR
+}
+
+model User {
+  id                    String         @id @default(uuid()) @db.Uuid
+  displayName           String?
+  dateOfBirth           DateTime?      @db.Date
+  gender                Gender?
+  avatarUrl             String?
+  vibe                  String?
+  onboardingCompletedAt DateTime?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  identities            AuthIdentity[]
+  sessions              AuthSession[]
+  creatorProfile        CreatorProfile?
+  outgoingVoiceCalls    VoiceCall[]    @relation("VoiceCaller")
+  incomingVoiceCalls    VoiceCall[]    @relation("VoiceCallee")
+  firstConversations    Conversation[] @relation("ConversationFirst")
+  secondConversations   Conversation[] @relation("ConversationSecond")
+  messages              Message[]
+}
+
+model AuthIdentity {
+  id              String       @id @default(uuid()) @db.Uuid
+  userId          String       @db.Uuid
+  provider        AuthProvider
+  providerSubject String
+  createdAt       DateTime     @default(now())
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerSubject])
+  @@index([userId])
+}
+
+model AuthSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @unique
+  accessTokenHash  String?   @unique
+  accessExpiresAt  DateTime?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model VoiceCall {
+  id         String          @id @default(uuid()) @db.Uuid
+  callerId   String          @db.Uuid
+  calleeId   String          @db.Uuid
+  status     VoiceCallStatus @default(RINGING)
+  expiresAt  DateTime
+  createdAt  DateTime        @default(now())
+  acceptedAt DateTime?
+  endedAt    DateTime?
+  caller     User            @relation("VoiceCaller", fields: [callerId], references: [id], onDelete: Cascade)
+  callee     User            @relation("VoiceCallee", fields: [calleeId], references: [id], onDelete: Cascade)
+
+  @@index([calleeId, status, expiresAt])
+}
+
+model CreatorProfile {
+  userId              String   @id @db.Uuid
+  isActive            Boolean  @default(false)
+  tagline             String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pricingOffers       PricingOffer[]
+}
+
+model PricingOffer {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  product     PricingProduct
+  quantity    Int             @default(1)
+  amountPaise Int
+  isActive    Boolean         @default(true)
+  creatorId   String?         @db.Uuid
+  creator     CreatorProfile? @relation(fields: [creatorId], references: [userId], onDelete: Cascade)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@unique([creatorId, product, quantity])
+}
+
+model Conversation {
+  id           String           @id @default(uuid()) @db.Uuid
+  kind         ConversationKind
+  firstUserId  String           @db.Uuid
+  secondUserId String           @db.Uuid
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  firstUser    User             @relation("ConversationFirst", fields: [firstUserId], references: [id], onDelete: Cascade)
+  secondUser   User             @relation("ConversationSecond", fields: [secondUserId], references: [id], onDelete: Cascade)
+  messages     Message[]
+  chatPasses   ChatPass[]
+  lastSequence Int              @default(0)
+
+  @@unique([kind, firstUserId, secondUserId])
+  @@index([firstUserId, updatedAt])
+  @@index([secondUserId, updatedAt])
+}
+
+model Message {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String      @db.Uuid
+  senderId       String       @db.Uuid
+  clientMessageId String      @db.Uuid
+  sequence       Int
+  text           String       @db.VarChar(4000)
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, senderId, clientMessageId])
+  @@unique([conversationId, sequence])
+  @@index([senderId])
+}
+
+model ChatPass {
+  id               String       @id @default(uuid()) @db.Uuid
+  conversationId   String       @db.Uuid
+  paymentReference String       @unique
+  startsAt         DateTime
+  expiresAt        DateTime
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, expiresAt])
+}

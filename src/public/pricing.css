@@ -1,0 +1,71 @@
+/* Hallmark v2.0.0 | scope: app | shape: app screen | theme: Coral (dealt 1/3) | signature: price ledger */
+/* Critique: show billing scope alongside each rate, with a column for scanning prices. */
+:root {
+  --color-paper: oklch(97% 0.006 55);
+  --color-surface: oklch(99% 0.004 55);
+  --color-ink: oklch(21% 0.012 38);
+  --color-muted: oklch(47% 0.013 45);
+  --color-rule: oklch(87% 0.009 55);
+  --color-accent: oklch(45% 0.15 30);
+  --color-selection: oklch(89% 0.054 30);
+  --font-body: system-ui, sans-serif;
+  --radius: 0.5rem;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+html { scrollbar-color: var(--color-muted) var(--color-paper); }
+::selection { background: var(--color-selection); color: var(--color-ink); }
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: 1rem/1.5 var(--font-body);
+}
+
+.container { width: min(52rem, calc(100% - 2rem)); margin-inline: auto; }
+.topbar { border-bottom: 1px solid var(--color-rule); }
+.topbar-inner { display: flex; align-items: center; min-height: 3.75rem; }
+.brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-accent);
+  font-weight: 750;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+.brand:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+.brand:active { color: var(--color-ink); }
+main { padding-block: 2rem 3rem; }
+.heading { margin-bottom: 1.75rem; }
+h1, h2 { min-width: 0; overflow-wrap: break-word; text-wrap: balance; }
+h1 { margin: 0; font-size: 2rem; line-height: 1.15; }
+h2 { margin: 0 0 0.55rem; font-size: 1.2rem; }
+p { margin: 0.45rem 0 0; color: var(--color-muted); }
+section + section { margin-top: 1.5rem; }
+table {
+  width: 100%;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  border-spacing: 0;
+  background: var(--color-surface);
+}
+th, td { padding: 0.65rem 1rem; text-align: left; }
+thead th { color: var(--color-muted); font-size: 0.875rem; font-weight: 500; }
+tbody th, tbody td { border-top: 1px solid var(--color-rule); }
+tbody th { font-weight: 650; }
+tr > :last-child { width: 30%; text-align: right; }
+td strong { font-variant-numeric: tabular-nums; }
+.detail { display: block; color: var(--color-muted); font-size: 0.875rem; font-weight: 400; }
+.notice { padding: 1rem; border: 1px solid var(--color-rule); border-radius: var(--radius); }
+.endpoint-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+.endpoint-list li + li { border-top: 1px solid var(--color-rule); }
+.endpoint-list a { display: flex; padding-inline: 1rem; }

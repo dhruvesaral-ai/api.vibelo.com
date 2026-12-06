@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.local-postgres/
+src/generated/
+.env
+.env.*
+!.env.example
