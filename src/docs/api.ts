@@ -94,7 +94,11 @@ export const apiGroups: ApiGroup[] = [
         success: "200", response: { user: {
           id: creator, displayName: "Asha", dateOfBirth: "2000-01-01T00:00:00.000Z", gender: "WOMAN",
           avatarUrl: null, vibe: null, onboardingCompletedAt: timestamp, createdAt: timestamp,
-          creatorProfile: { isActive: true, tagline: "Let's chat" },
+          creatorProfile: {
+            isActive: true,
+            upiId: "asha@okaxis",
+            bankDetails: null,
+          },
         } },
       },
       {
@@ -108,16 +112,37 @@ export const apiGroups: ApiGroup[] = [
         errors: "400 invalid profile fields.",
       },
       {
-        method: "PUT", path: "/api/me/creator", title: "Set creator mode",
-        parameters: "Bearer token required. Onboarding must be complete to enable creator mode.",
-        body: { isActive: true, tagline: "Let's chat" }, success: "200",
-        response: { creatorProfile: { isActive: true, tagline: "Let's chat" } },
-        errors: "400 invalid input. 409 onboarding incomplete.",
+        method: "PUT", path: "/api/me/creator", title: "Set creator mode & payout details",
+        parameters: "Bearer token required. Onboarding must be complete and either a UPI ID or bank details must be provided or already saved to enable creator mode.",
+        body: {
+          isActive: true,
+          upiId: "asha@okaxis",
+          bankDetails: {
+            accountHolderName: "Asha Rao",
+            accountNumber: "123456789012",
+            ifsc: "HDFC0001234",
+            bankName: "HDFC Bank",
+          },
+        },
+        success: "200",
+        response: {
+          creatorProfile: {
+            isActive: true,
+            upiId: "asha@okaxis",
+            bankDetails: {
+              accountHolderName: "Asha Rao",
+              accountNumberMasked: "••••••••9012",
+              ifsc: "HDFC0001234",
+              bankName: "HDFC Bank",
+            },
+          },
+        },
+        errors: "400 invalid input or missing payout details. 409 onboarding incomplete.",
       },
       {
         method: "GET", path: "/api/people", title: "Discover people",
-        parameters: "Bearer token required. Set creators=true to list only active creators. The authenticated user is excluded.",
-        success: "200", response: { people: [{ ...peer, vibe: null, creatorProfile: { isActive: true, tagline: "Let's chat" } }] },
+        parameters: "Bearer token required. Returns onboarded users without exposing creator status. The authenticated user is excluded.",
+        success: "200", response: { people: [{ ...peer, vibe: null }] },
       },
     ],
   },
@@ -155,8 +180,8 @@ export const apiGroups: ApiGroup[] = [
       },
       {
         method: "POST", path: "/api/chats", title: "Open or reuse a conversation",
-        parameters: "peerId is the other user’s UUID. kind defaults to DIRECT. Use CREATOR to start a paid thread with an active creator.",
-        body: { peerId: creator, kind: "CREATOR" },
+        parameters: "peerId is the other user’s UUID. Omit kind to auto-open a DIRECT or CREATOR thread based on the recipient.",
+        body: { peerId: creator },
         success: "200", response: { conversation: { ...conversation, lastSequence: 0 } },
         errors: "400 invalid peer or kind. 404 recipient unavailable. 409 open a creator thread instead.",
         additionalResponses: [{ status: 409, body: {

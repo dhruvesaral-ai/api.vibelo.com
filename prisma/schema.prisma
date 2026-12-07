@@ -101,13 +101,17 @@ model VoiceCall {
 }
 
 model CreatorProfile {
-  userId              String   @id @db.Uuid
-  isActive            Boolean  @default(false)
-  tagline             String?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
-  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  pricingOffers       PricingOffer[]
+  userId            String         @id @db.Uuid
+  isActive          Boolean        @default(false)
+  upiId             String?
+  bankAccountHolder String?
+  bankAccountNumber String?
+  bankIfsc          String?
+  bankName          String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pricingOffers     PricingOffer[]
 }
 
 model PricingOffer {

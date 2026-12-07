@@ -37,9 +37,10 @@ export const getConversations: RequestHandler = async (request, response) => {
 
 export const createConversation: RequestHandler = async (request, response) => {
   const userId: string = response.locals.userId;
-  const { peerId, kind = "DIRECT" } = request.body ?? {};
-  if (!validId(peerId) || peerId.toLowerCase() === userId || (kind !== "DIRECT" && kind !== "CREATOR")) {
-    response.status(400).json({ error: "Provide another user's peerId and kind DIRECT or CREATOR." });
+  const { peerId, kind } = request.body ?? {};
+  if (!validId(peerId) || peerId.toLowerCase() === userId ||
+      (kind !== undefined && kind !== "DIRECT" && kind !== "CREATOR")) {
+    response.status(400).json({ error: "Provide another user's peerId and optional kind DIRECT or CREATOR." });
     return;
   }
 

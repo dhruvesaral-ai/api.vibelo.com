@@ -9,11 +9,57 @@ import { prisma } from "../models/prisma.js";
 const google = new OAuth2Client();
 const accessMs = 15 * 60_000;
 const refreshMs = 30 * 24 * 60 * 60_000;
-const creatorSummary = { select: { isActive: true, tagline: true } } as const;
+const creatorSummary = {
+  select: {
+    isActive: true,
+    upiId: true,
+    bankAccountHolder: true,
+    bankAccountNumber: true,
+    bankIfsc: true,
+    bankName: true,
+  },
+} as const;
 const userProfile = {
   id: true, displayName: true, dateOfBirth: true, gender: true, avatarUrl: true, vibe: true,
   onboardingCompletedAt: true, createdAt: true, creatorProfile: creatorSummary,
 } satisfies Prisma.UserSelect;
+
+type CreatorProfileRow = {
+  isActive: boolean;
+  upiId: string | null;
+  bankAccountHolder: string | null;
+  bankAccountNumber: string | null;
+  bankIfsc: string | null;
+  bankName: string | null;
+};
+
+function maskAccountNumber(accountNumber: string): string {
+  const tail = accountNumber.slice(-4);
+  return `${"•".repeat(Math.max(4, accountNumber.length - 4))}${tail}`;
+}
+
+function serializeOwnerCreatorProfile(profile: CreatorProfileRow | null) {
+  if (!profile) return null;
+  return {
+    isActive: profile.isActive,
+    upiId: profile.upiId,
+    bankDetails: profile.bankAccountNumber && profile.bankAccountHolder && profile.bankIfsc
+      ? {
+          accountHolderName: profile.bankAccountHolder,
+          accountNumberMasked: maskAccountNumber(profile.bankAccountNumber),
+          ifsc: profile.bankIfsc,
+          bankName: profile.bankName,
+        }
+      : null,
+  };
+}
+
+function serializeOwnerUser<T extends { creatorProfile: CreatorProfileRow | null }>(user: T) {
+  return {
+    ...user,
+    creatorProfile: serializeOwnerCreatorProfile(user.creatorProfile),
+  };
+}
 
 function sessionTokens(now: Date, expiresAt = new Date(+now + refreshMs)) {
   const accessToken = randomBytes(32).toString("base64url");
@@ -73,7 +119,7 @@ export const signInWithGoogle: RequestHandler = async (request, response) => {
   }
   const tokens = sessionTokens(new Date());
   await prisma.authSession.create({ data: { userId: account.user.id, ...tokens.storage } });
-  response.json({ user: account.user, ...tokens.publicTokens });
+  response.json({ user: serializeOwnerUser(account.user), ...tokens.publicTokens });
 };
 
 export const refreshSession: RequestHandler = async (request, response) => {
@@ -108,7 +154,7 @@ export const logout: RequestHandler = async (request, response) => {
 
 export const getMe: RequestHandler = async (_request, response) => {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: response.locals.userId }, select: userProfile });
-  response.json({ user });
+  response.json({ user: serializeOwnerUser(user) });
 };
 
 function validBirthDate(value: unknown): value is string {
@@ -146,26 +192,132 @@ export const updateMe: RequestHandler = async (request, response) => {
       },
     });
   });
-  response.json({ user });
+  response.json({ user: serializeOwnerUser(user) });
 };
 
+const upiPattern = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9.-]{2,64}$/;
+const accountNumberPattern = /^\d{9,18}$/;
+const ifscPattern = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+
+type ParsedBankInput =
+  | { kind: "omit" }
+  | { kind: "clear" }
+  | { kind: "set"; accountHolderName: string; accountNumber: string; ifsc: string; bankName: string | null }
+  | { kind: "error"; message: string };
+
+function parseBankInput(raw: unknown): ParsedBankInput {
+  if (raw === undefined) return { kind: "omit" };
+  if (raw === null) return { kind: "clear" };
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { kind: "error", message: "Bank details must be an object." };
+  }
+
+  const record = raw as Record<string, unknown>;
+  const accountHolderName = typeof record.accountHolderName === "string" ? record.accountHolderName.trim() : "";
+  const accountNumber = typeof record.accountNumber === "string" ? record.accountNumber.replace(/\s+/g, "") : "";
+  const ifsc = typeof record.ifsc === "string" ? record.ifsc.trim().toUpperCase() : "";
+  const bankName = typeof record.bankName === "string" ? record.bankName.trim() : "";
+
+  if (!accountHolderName && !accountNumber && !ifsc && !bankName) {
+    return { kind: "clear" };
+  }
+  if (accountHolderName.length < 2 || accountHolderName.length > 100) {
+    return { kind: "error", message: "Provide the bank account holder name (2 to 100 characters)." };
+  }
+  if (!accountNumberPattern.test(accountNumber)) {
+    return { kind: "error", message: "Provide a valid bank account number (9 to 18 digits)." };
+  }
+  if (!ifscPattern.test(ifsc)) {
+    return { kind: "error", message: "Provide a valid 11-character IFSC code (e.g. HDFC0001234)." };
+  }
+  if (bankName.length > 100) {
+    return { kind: "error", message: "Bank name must be at most 100 characters." };
+  }
+  return { kind: "set", accountHolderName, accountNumber, ifsc, bankName: bankName || null };
+}
+
 export const updateCreator: RequestHandler = async (request, response) => {
-  const { isActive, tagline } = request.body ?? {};
-  if (typeof isActive !== "boolean" ||
-      (tagline !== undefined && tagline !== null && (typeof tagline !== "string" || tagline.length > 160))) {
-    response.status(400).json({ error: "Provide isActive and an optional tagline of up to 160 characters." });
+  const { isActive, upiId, bankDetails } = request.body ?? {};
+  if (typeof isActive !== "boolean") {
+    response.status(400).json({ error: "Provide isActive as a boolean." });
     return;
   }
+
+  let nextUpi: string | null | undefined;
+  if (upiId === undefined) {
+    nextUpi = undefined;
+  } else if (upiId === null) {
+    nextUpi = null;
+  } else if (typeof upiId === "string") {
+    const normalized = upiId.trim().toLowerCase();
+    if (!normalized) {
+      nextUpi = null;
+    } else if (normalized.length > 100 || !upiPattern.test(normalized)) {
+      response.status(400).json({ error: "Provide a valid UPI ID (e.g. name@bank)." });
+      return;
+    } else {
+      nextUpi = normalized;
+    }
+  } else {
+    response.status(400).json({ error: "UPI ID must be a string." });
+    return;
+  }
+
+  const parsedBank = parseBankInput(bankDetails);
+  if (parsedBank.kind === "error") {
+    response.status(400).json({ error: parsedBank.message });
+    return;
+  }
+
   const userId: string = response.locals.userId;
-  if (isActive && !await prisma.user.findUnique({ where: { id: userId, onboardingCompletedAt: { not: null } }, select: { id: true } })) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { onboardingCompletedAt: true, creatorProfile: creatorSummary },
+  });
+  if (!user) {
+    response.status(404).json({ error: "Account not found." });
+    return;
+  }
+  if (isActive && !user.onboardingCompletedAt) {
     response.status(409).json({ error: "Complete onboarding before enabling creator mode." });
     return;
   }
+
+  const existing = user.creatorProfile;
+  const resolvedUpi = nextUpi === undefined ? (existing?.upiId ?? null) : nextUpi;
+  const resolvedBank = parsedBank.kind === "omit"
+    ? {
+        bankAccountHolder: existing?.bankAccountHolder ?? null,
+        bankAccountNumber: existing?.bankAccountNumber ?? null,
+        bankIfsc: existing?.bankIfsc ?? null,
+        bankName: existing?.bankName ?? null,
+      }
+    : parsedBank.kind === "clear"
+      ? { bankAccountHolder: null, bankAccountNumber: null, bankIfsc: null, bankName: null }
+      : {
+          bankAccountHolder: parsedBank.accountHolderName,
+          bankAccountNumber: parsedBank.accountNumber,
+          bankIfsc: parsedBank.ifsc,
+          bankName: parsedBank.bankName,
+        };
+
+  const hasUpi = Boolean(resolvedUpi);
+  const hasBank = Boolean(resolvedBank.bankAccountHolder && resolvedBank.bankAccountNumber && resolvedBank.bankIfsc);
+  if (isActive && !hasUpi && !hasBank) {
+    response.status(400).json({
+      error: "Add a UPI ID or bank account details to activate your creator account.",
+    });
+    return;
+  }
+
+  const payload = { isActive, upiId: resolvedUpi, ...resolvedBank };
   const creatorProfile = await prisma.creatorProfile.upsert({
-    where: { userId }, create: { userId, isActive, tagline }, update: { isActive, tagline },
+    where: { userId },
+    create: { userId, ...payload },
+    update: payload,
     ...creatorSummary,
   });
-  response.json({ creatorProfile });
+  response.json({ creatorProfile: serializeOwnerCreatorProfile(creatorProfile) });
 };
 
 export const listPeople: RequestHandler = async (request, response) => {
@@ -176,7 +328,7 @@ export const listPeople: RequestHandler = async (request, response) => {
       onboardingCompletedAt: { not: null },
       ...(creatorsOnly && { creatorProfile: { isActive: true } }),
     },
-    select: { id: true, displayName: true, avatarUrl: true, vibe: true, creatorProfile: creatorSummary },
+    select: { id: true, displayName: true, avatarUrl: true, vibe: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
   });
   response.json({ people });

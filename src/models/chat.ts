@@ -27,18 +27,32 @@ export function findConversation(id: string, userId: string) {
   return prisma.conversation.findUnique({ where: { id, ...visibleTo(userId) } });
 }
 
-export async function openConversation(userId: string, peerId: string, kind: ConversationKind) {
+export async function openConversation(userId: string, peerId: string, requestedKind?: ConversationKind) {
+  const peer = await prisma.user.findUnique({
+    where: { id: peerId },
+    select: { creatorProfile: { select: { isActive: true } } },
+  });
+  if (!peer) return { error: "PEER_NOT_FOUND" } as const;
+
+  if (!requestedKind) {
+    const directPair = { kind: "DIRECT" as const, ...(() => {
+      const [firstUserId, secondUserId] = [userId, peerId].sort();
+      return { firstUserId, secondUserId };
+    })() };
+    const existingDirect = await prisma.conversation.findUnique({
+      where: { kind_firstUserId_secondUserId: directPair },
+    });
+    if (existingDirect) return { conversation: existingDirect } as const;
+  }
+
+  const kind: ConversationKind = requestedKind ?? (peer.creatorProfile?.isActive ? "CREATOR" : "DIRECT");
   const [firstUserId, secondUserId] = kind === "DIRECT" ? [userId, peerId].sort() : [userId, peerId];
   const pair = { kind, firstUserId, secondUserId };
   const where = { kind_firstUserId_secondUserId: pair };
   const existing = await prisma.conversation.findUnique({ where });
   if (existing) return { conversation: existing } as const;
 
-  const peer = await prisma.user.findUnique({
-    where: { id: peerId },
-    select: { creatorProfile: { select: { isActive: true } } },
-  });
-  if (!peer || (kind === "CREATOR" && !peer.creatorProfile?.isActive)) {
+  if (kind === "CREATOR" && !peer.creatorProfile?.isActive) {
     return { error: "PEER_NOT_FOUND" } as const;
   }
   if (kind === "DIRECT" && peer.creatorProfile?.isActive) {
