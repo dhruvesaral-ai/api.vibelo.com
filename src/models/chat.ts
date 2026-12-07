@@ -81,22 +81,39 @@ export function getActiveChatPass(conversationId: string, now = new Date(), data
   });
 }
 
+const freeMessageLimit = 2;
+
+export async function getChatAccess(conversationId: string, senderId: string, database: Prisma.TransactionClient = prisma) {
+  const sent = await database.message.count({ where: { conversationId, senderId }, take: freeMessageLimit });
+  const freeMessagesRemaining = freeMessageLimit - sent;
+  const pass = await getActiveChatPass(conversationId, new Date(), database);
+  return {
+    canSend: freeMessagesRemaining > 0 || Boolean(pass),
+    freeMessagesRemaining,
+    passExpiresAt: pass?.expiresAt ?? null,
+  };
+}
+
 export async function saveMessage(conversationId: string, senderId: string, clientMessageId: string, text: string) {
   const key = { conversationId, senderId, clientMessageId };
   const where = { conversationId_senderId_clientMessageId: key };
 
   try {
     return await prisma.$transaction(async transaction => {
-      const conversation = await transaction.conversation.findUnique({
-        where: { id: conversationId, ...visibleTo(senderId) },
-      });
+      // Serialize sends in this conversation before checking the free allowance.
+      const [conversation] = await transaction.$queryRaw<{ firstUserId: string; secondUserId: string }[]>`
+        SELECT "firstUserId", "secondUserId" FROM "Conversation"
+        WHERE "id" = ${conversationId}::uuid
+          AND (${senderId}::uuid IN ("firstUserId", "secondUserId"))
+        FOR UPDATE
+      `;
       if (!conversation) return { error: "CONVERSATION_NOT_FOUND" } as const;
 
       const existing = await transaction.message.findUnique({ where });
       if (existing) return { message: existing, created: false } as const;
 
-      const now = new Date();
-      if (conversation.kind === "CREATOR" && !await getActiveChatPass(conversationId, now, transaction)) {
+      const access = await getChatAccess(conversationId, senderId, transaction);
+      if (!access.canSend) {
         return { error: "CHAT_PASS_REQUIRED" } as const;
       }
 
@@ -111,7 +128,7 @@ export async function saveMessage(conversationId: string, senderId: string, clie
         created: true,
         participantIds: [conversation.firstUserId, conversation.secondUserId],
       } as const;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const existing = await prisma.message.findUnique({ where });

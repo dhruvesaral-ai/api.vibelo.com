@@ -2,7 +2,7 @@ import type { RequestHandler } from "express";
 import {
   findConversation,
   findMessageCursor,
-  getActiveChatPass,
+  getChatAccess,
   listConversations,
   listMessages,
   openConversation,
@@ -69,11 +69,10 @@ export const getConversation: RequestHandler<{ id: string }> = async (request, r
     response.status(404).json({ error: "Conversation not found." });
     return;
   }
-  const pass = conversation.kind === "CREATOR" ? await getActiveChatPass(conversation.id) : null;
+  const access = await getChatAccess(conversation.id, response.locals.userId);
   response.json({
     conversation,
-    canSend: conversation.kind === "DIRECT" || Boolean(pass),
-    passExpiresAt: pass?.expiresAt ?? null,
+    ...access,
   });
 };
 
@@ -125,6 +124,7 @@ export function sendMessage(publishMessage: PublishMessage): RequestHandler<{ id
         console.error("Chat delivery failed", error instanceof Error ? error.name : "");
       });
     }
-    response.status(result.created ? 201 : 200).json({ message: result.message });
+    const access = await getChatAccess(request.params.id, response.locals.userId);
+    response.status(result.created ? 201 : 200).json({ message: result.message, access });
   };
 }
