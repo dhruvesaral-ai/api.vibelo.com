@@ -321,15 +321,32 @@ export const updateCreator: RequestHandler = async (request, response) => {
 };
 
 export const listPeople: RequestHandler = async (request, response) => {
+  const userId: string = response.locals.userId;
   const creatorsOnly = request.query.creators === "true";
+  const sentByViewer = { some: { senderId: userId } };
   const people = await prisma.user.findMany({
     where: {
-      id: { not: response.locals.userId },
+      id: { not: userId },
       onboardingCompletedAt: { not: null },
       ...(creatorsOnly && { creatorProfile: { isActive: true } }),
     },
-    select: { id: true, displayName: true, avatarUrl: true, vibe: true },
+    select: {
+      id: true, displayName: true, avatarUrl: true, vibe: true,
+      firstConversations: {
+        where: { secondUserId: userId, messages: sentByViewer },
+        select: { id: true }, take: 1,
+      },
+      secondConversations: {
+        where: { firstUserId: userId, messages: sentByViewer },
+        select: { id: true }, take: 1,
+      },
+    },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
   });
-  response.json({ people });
+  response.json({
+    people: people.map(({ firstConversations, secondConversations, ...person }) => ({
+      ...person,
+      hasMessaged: firstConversations.length > 0 || secondConversations.length > 0,
+    })),
+  });
 };
