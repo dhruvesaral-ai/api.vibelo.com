@@ -28,7 +28,7 @@ Run `npm run build` to generate the Prisma client and compile TypeScript, then `
 
 Run `npm run db:deploy` to create the pricing catalog and load the starter INR rates. Open `/pricing` for the EJS page or `GET /api/pricing` for JSON. Both accept an optional `creatorId` query parameter. Active creator rates override platform chat, voice, and video rates by product. Photos use shared packs.
 
-Chat is priced per hour for one buyer in one thread. Voice and video rates are per connected minute. A photo pack's quantity counts successful sends. All API prices are integer paise. The catalog displays offers and rates. Checkout, entitlements, and call metering are separate features.
+Chat is priced at ₹5 for 10 user-side messages per conversation. Voice and video rates are per connected minute. A photo pack's quantity counts successful sends. All API prices are integer paise. The catalog displays offers and rates. Checkout, entitlements, and call metering are separate features.
 
 ## One-to-one voice calls
 
@@ -59,4 +59,4 @@ Apply the migrations and use the same bearer access token as the voice API.
 
 Connect the Socket.IO client with `auth: { token: accessToken }` and listen for `chat:message`. Merge delivered messages with HTTP results by message ID and sort within a thread by `sequence`. Reload history after reconnecting. Reconnect with a fresh token after access-token refresh.
 
-New direct threads addressed to active creators open through the creator flow. Existing direct threads keep their access. For a creator thread, `firstUserId` is the buyer and `secondUserId` is the creator. Confirmed checkout should create a one-hour `ChatPass` for that conversation using a unique payment reference. Both participants can send during the active window. Photo sending, checkout and creator earnings are pending.
+New direct threads addressed to active creators open through the creator flow. Existing direct threads keep their access. For a creator thread, `firstUserId` is the buyer and `secondUserId` is the creator. Confirmed checkout should create a 10-message `ChatPass` for that conversation using a unique payment reference. Each buyer message consumes one message from the pass while the creator can reply without consuming buyer messages. Photo sending, checkout and creator earnings are pending.

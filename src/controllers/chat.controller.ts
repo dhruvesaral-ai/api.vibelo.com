@@ -2,7 +2,7 @@ import type { RequestHandler } from "express";
 import {
   findConversation,
   findMessageCursor,
-  getActiveChatPass,
+  getChatPassSummary,
   listConversations,
   listMessages,
   openConversation,
@@ -65,16 +65,31 @@ export const validateConversationId: RequestHandler<{ id: string }> = (request, 
 };
 
 export const getConversation: RequestHandler<{ id: string }> = async (request, response) => {
-  const conversation = await findConversation(request.params.id, response.locals.userId);
+  const userId: string = response.locals.userId;
+  const conversation = await findConversation(request.params.id, userId);
   if (!conversation) {
     response.status(404).json({ error: "Conversation not found." });
     return;
   }
-  const pass = conversation.kind === "CREATOR" ? await getActiveChatPass(conversation.id) : null;
+  if (conversation.kind !== "CREATOR") {
+    response.json({
+      conversation,
+      canSend: true,
+      remainingMessages: null,
+      messageLimit: null,
+      passExpiresAt: null,
+    });
+    return;
+  }
+
+  const summary = await getChatPassSummary(conversation.id);
+  const isBuyer = userId === conversation.firstUserId;
   response.json({
     conversation,
-    canSend: conversation.kind === "DIRECT" || Boolean(pass),
-    passExpiresAt: pass?.expiresAt ?? null,
+    canSend: isBuyer ? summary.remainingMessages > 0 : summary.hasAnyPass,
+    remainingMessages: summary.remainingMessages,
+    messageLimit: summary.messageLimit,
+    passExpiresAt: summary.expiresAt,
   });
 };
 

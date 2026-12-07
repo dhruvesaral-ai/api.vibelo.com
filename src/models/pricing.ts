@@ -2,7 +2,7 @@ import type { PricingProduct } from "../generated/prisma/client.js";
 import { prisma } from "./prisma.js";
 
 const productDetails = {
-  CHAT: { label: "Chat", unit: "hour", scope: "One buyer in one conversation" },
+  CHAT: { label: "Chat pack", unit: "10 messages", scope: "User-side messages per conversation" },
   VOICE: { label: "Voice call", unit: "minute", scope: "Connected call time" },
   VIDEO: { label: "Video call", unit: "minute", scope: "Connected call time" },
   PHOTO_PACK: { label: "Photo pack", unit: "photo", scope: "Successful photo sends" },

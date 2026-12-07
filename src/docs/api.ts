@@ -163,8 +163,8 @@ export const apiGroups: ApiGroup[] = [
         parameters: "Optional creatorId (UUID) applies an active creator’s overrides. Prices use integer paise. Products are CHAT, VOICE, VIDEO, and PHOTO_PACK.",
         success: "200", response: { offers: [{
           id: "00000000-0000-4000-8000-000000000007",
-          product: "CHAT", quantity: 1, amountPaise: 4900, creatorId: null,
-          label: "Chat", unit: "hour", scope: "One buyer in one conversation", currency: "INR",
+          product: "CHAT", quantity: 10, amountPaise: 500, creatorId: null,
+          label: "Chat pack", unit: "10 messages", scope: "User-side messages per conversation", currency: "INR",
         }] },
         errors: "400 invalid creatorId. 404 active creator not found. 503 pricing unavailable.",
       },
@@ -190,8 +190,8 @@ export const apiGroups: ApiGroup[] = [
       },
       {
         method: "GET", path: "/api/chats/:id", title: "Get conversation and send access",
-        parameters: "id is the conversation UUID. passExpiresAt is null when there is no active pass.",
-        success: "200", response: { conversation, canSend: true, passExpiresAt: "2026-12-06T11:00:00.000Z" },
+        parameters: "id is the conversation UUID. remainingMessages and messageLimit track buyer message packs on CREATOR threads.",
+        success: "200", response: { conversation, canSend: true, remainingMessages: 10, messageLimit: 10, passExpiresAt: null },
         errors: "400 invalid ID. 404 thread unavailable to this user.",
       },
       {

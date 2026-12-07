@@ -117,7 +117,7 @@ model CreatorProfile {
 model PricingOffer {
   id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   product     PricingProduct
-  quantity    Int             @default(1)
+  quantity    Int             @default(10)
   amountPaise Int
   isActive    Boolean         @default(true)
   creatorId   String?         @db.Uuid
@@ -166,8 +166,11 @@ model ChatPass {
   id               String       @id @default(uuid()) @db.Uuid
   conversationId   String       @db.Uuid
   paymentReference String       @unique
-  startsAt         DateTime
-  expiresAt        DateTime
+  messageLimit     Int          @default(10)
+  messagesUsed     Int          @default(0)
+  startsAt         DateTime     @default(now())
+  expiresAt        DateTime?
+  createdAt        DateTime     @default(now())
   conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, expiresAt])

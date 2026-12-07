@@ -3,56 +3,93 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Pricing | Vibelo</title>
+    <title>Plans and rates | Vibelo</title>
+    <meta name="description" content="Vibelo plans for per-conversation chat message packs, voice and video calls, and photo packs.">
     <link rel="stylesheet" href="/assets/pricing.css">
   </head>
   <body>
     <header class="topbar">
       <div class="container topbar-inner">
-        <a class="brand" href="/pricing">Vibelo</a>
+        <a class="brand" href="/">Vibelo</a>
+        <a class="nav-link" href="/docs">API reference</a>
       </div>
     </header>
     <main class="container">
       <header class="heading">
-        <h1>Pricing</h1>
-        <p><%= creatorPricing ? "Rates for this creator and shared photo packs." : "Standard rates for chats, calls, and photo packs." %></p>
+        <h1>Plans and rates</h1>
+        <p><%= creatorPricing ? "Rates for this account along with shared photo packs." : "Simple pay-as-you-go plans for chat packs, live calls, and photo packs in INR." %></p>
       </header>
       <% if (message) { %>
         <p class="notice" role="status"><%= message %></p>
       <% } else if (!offers.length) { %>
         <p class="notice">There are no active pricing offers.</p>
       <% } else { %>
-        <% const groups = [
-          { title: "Chat and calls", items: offers.filter(offer => offer.product !== "PHOTO_PACK") },
-          { title: "Photo packs", items: offers.filter(offer => offer.product === "PHOTO_PACK") }
-        ]; %>
-        <% groups.forEach((group, index) => { if (!group.items.length) return; %>
-          <section aria-labelledby="pricing-group-<%= index %>">
-            <h2 id="pricing-group-<%= index %>"><%= group.title %></h2>
-            <table aria-labelledby="pricing-group-<%= index %>">
+        <%
+          const chatOffer = offers.find(offer => offer.product === "CHAT");
+          const callOffers = offers.filter(offer => offer.product === "VOICE" || offer.product === "VIDEO");
+          const photoOffers = offers.filter(offer => offer.product === "PHOTO_PACK");
+        %>
+        <% if (chatOffer) { %>
+          <section class="featured-plan" aria-labelledby="chat-plan-heading">
+            <div class="featured-copy">
+              <h2 id="chat-plan-heading"><%= chatOffer.label %></h2>
+              <p class="featured-summary"><%= chatOffer.quantity %> user-side messages per conversation</p>
+              <p class="featured-scope">Counts only messages you send. Incoming replies never consume your pack.</p>
+            </div>
+            <div class="featured-price">
+              <strong class="price-figure"><%= formatPaise(chatOffer.amountPaise) %></strong>
+              <span class="price-unit">for <%= chatOffer.quantity %> messages</span>
+            </div>
+          </section>
+        <% } %>
+
+        <% if (callOffers.length) { %>
+          <section aria-labelledby="calls-heading">
+            <h2 id="calls-heading">Voice and video calls</h2>
+            <div class="plan-grid">
+              <% callOffers.forEach(offer => { %>
+                <article class="plan-card">
+                  <div class="plan-head">
+                    <h3><%= offer.label %></h3>
+                    <span class="plan-scope"><%= offer.scope %></span>
+                  </div>
+                  <div class="plan-price">
+                    <strong class="price-figure"><%= formatPaise(offer.amountPaise) %></strong>
+                    <span class="price-unit">per <%= offer.unit %></span>
+                  </div>
+                </article>
+              <% }); %>
+            </div>
+          </section>
+        <% } %>
+
+        <% if (photoOffers.length) { %>
+          <section aria-labelledby="photos-heading">
+            <h2 id="photos-heading">Photo packs</h2>
+            <table aria-labelledby="photos-heading">
               <thead>
                 <tr>
-                  <th scope="col">Product</th>
+                  <th scope="col">Pack size</th>
                   <th scope="col">Price</th>
                 </tr>
               </thead>
               <tbody>
-                <% group.items.forEach(offer => { %>
+                <% photoOffers.forEach(offer => { %>
                   <tr>
                     <th scope="row">
-                      <%= offer.product === "PHOTO_PACK" ? offer.quantity + " photos" : offer.label %>
+                      <%= offer.quantity %> photos
                       <span class="detail"><%= offer.scope %></span>
                     </th>
                     <td>
-                      <strong><%= formatPaise(offer.amountPaise) %></strong>
-                      <span class="detail">per <%= offer.product === "PHOTO_PACK" ? "pack" : offer.unit %></span>
+                      <strong class="price-figure"><%= formatPaise(offer.amountPaise) %></strong>
+                      <span class="detail">per pack</span>
                     </td>
                   </tr>
                 <% }); %>
               </tbody>
             </table>
           </section>
-        <% }); %>
+        <% } %>
       <% } %>
     </main>
   </body>

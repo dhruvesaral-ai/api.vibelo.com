@@ -87,12 +87,37 @@ export function listMessages(conversationId: string, before?: string, after?: st
   });
 }
 
-export function getActiveChatPass(conversationId: string, now = new Date(), database: Prisma.TransactionClient = prisma) {
-  return database.chatPass.findFirst({
-    where: { conversationId, startsAt: { lte: now }, expiresAt: { gt: now } },
-    orderBy: { expiresAt: "desc" },
-    select: { expiresAt: true },
+export async function getChatPassSummary(
+  conversationId: string,
+  now = new Date(),
+  database: Prisma.TransactionClient = prisma,
+) {
+  const passes = await database.chatPass.findMany({
+    where: {
+      conversationId,
+      startsAt: { lte: now },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, messageLimit: true, messagesUsed: true, expiresAt: true },
   });
+  let messageLimit = 0;
+  let remainingMessages = 0;
+  for (const pass of passes) {
+    messageLimit += pass.messageLimit;
+    remainingMessages += Math.max(0, pass.messageLimit - pass.messagesUsed);
+  }
+  const latestExpiry = passes.reduce<Date | null>(
+    (latest, pass) => (pass.expiresAt && (!latest || pass.expiresAt > latest) ? pass.expiresAt : latest),
+    null,
+  );
+  return {
+    passes,
+    hasAnyPass: passes.length > 0,
+    messageLimit,
+    remainingMessages,
+    expiresAt: latestExpiry,
+  };
 }
 
 export async function saveMessage(conversationId: string, senderId: string, clientMessageId: string, text: string) {
@@ -110,8 +135,20 @@ export async function saveMessage(conversationId: string, senderId: string, clie
       if (existing) return { message: existing, created: false } as const;
 
       const now = new Date();
-      if (conversation.kind === "CREATOR" && !await getActiveChatPass(conversationId, now, transaction)) {
-        return { error: "CHAT_PASS_REQUIRED" } as const;
+      if (conversation.kind === "CREATOR") {
+        const summary = await getChatPassSummary(conversationId, now, transaction);
+        const isBuyer = senderId === conversation.firstUserId;
+        if (isBuyer) {
+          const activePass = summary.passes.find(pass => pass.messagesUsed < pass.messageLimit);
+          if (!activePass) return { error: "CHAT_PASS_REQUIRED" } as const;
+          const updated = await transaction.chatPass.updateMany({
+            where: { id: activePass.id, messagesUsed: { lt: activePass.messageLimit } },
+            data: { messagesUsed: { increment: 1 } },
+          });
+          if (!updated.count) return { error: "CHAT_PASS_REQUIRED" } as const;
+        } else if (!summary.hasAnyPass) {
+          return { error: "CHAT_PASS_REQUIRED" } as const;
+        }
       }
 
       const { lastSequence } = await transaction.conversation.update({

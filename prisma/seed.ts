@@ -21,7 +21,7 @@ const CREATORS: SeedCreator[] = [
     avatarUrl: "https://randomuser.me/api/portraits/women/44.jpg",
     vibe: "Chai, indie playlists & late-night talks",
     upiId: "ananya.sharma@okaxis",
-    ratesPaise: { CHAT: 4900, VOICE: 700, VIDEO: 1400 },
+    ratesPaise: { CHAT: 500, VOICE: 700, VIDEO: 1400 },
   },
   {
     id: "10000000-0000-4000-8000-000000000002",
@@ -30,7 +30,7 @@ const CREATORS: SeedCreator[] = [
     avatarUrl: "https://randomuser.me/api/portraits/women/65.jpg",
     vibe: "Monsoon drives, filter coffee & books",
     upiId: "kavya.nair@okicici",
-    ratesPaise: { CHAT: 5900, VOICE: 800, VIDEO: 1500 },
+    ratesPaise: { CHAT: 500, VOICE: 800, VIDEO: 1500 },
   },
   {
     id: "10000000-0000-4000-8000-000000000003",
@@ -39,7 +39,7 @@ const CREATORS: SeedCreator[] = [
     avatarUrl: "https://randomuser.me/api/portraits/women/68.jpg",
     vibe: "Classical fusion, studio art & film",
     upiId: "meera.iyer@okhdfcbank",
-    ratesPaise: { CHAT: 6900, VOICE: 900, VIDEO: 1600 },
+    ratesPaise: { CHAT: 500, VOICE: 900, VIDEO: 1600 },
   },
   {
     id: "10000000-0000-4000-8000-000000000004",
@@ -48,7 +48,7 @@ const CREATORS: SeedCreator[] = [
     avatarUrl: "https://randomuser.me/api/portraits/women/75.jpg",
     vibe: "Bollywood trivia, travel & midnight snacks",
     upiId: "riya.kapoor@oksbi",
-    ratesPaise: { CHAT: 7900, VOICE: 1000, VIDEO: 1800 },
+    ratesPaise: { CHAT: 500, VOICE: 1000, VIDEO: 1800 },
   },
   {
     id: "10000000-0000-4000-8000-000000000005",
@@ -57,7 +57,7 @@ const CREATORS: SeedCreator[] = [
     avatarUrl: "https://randomuser.me/api/portraits/women/79.jpg",
     vibe: "Podcasts, rooftop sunsets & deep chats",
     upiId: "tara.malhotra@ybl",
-    ratesPaise: { CHAT: 9900, VOICE: 1200, VIDEO: 2000 },
+    ratesPaise: { CHAT: 500, VOICE: 1200, VIDEO: 2000 },
   },
 ];
 
@@ -99,18 +99,22 @@ async function main(): Promise<void> {
     });
 
     for (const product of [PricingProduct.CHAT, PricingProduct.VOICE, PricingProduct.VIDEO] as const) {
+      const quantity = product === PricingProduct.CHAT ? 10 : 1;
+      await prisma.pricingOffer.deleteMany({
+        where: { creatorId: creator.id, product, quantity: { not: quantity } },
+      });
       await prisma.pricingOffer.upsert({
         where: {
           creatorId_product_quantity: {
             creatorId: creator.id,
             product,
-            quantity: 1,
+            quantity,
           },
         },
         create: {
           creatorId: creator.id,
           product,
-          quantity: 1,
+          quantity,
           amountPaise: creator.ratesPaise[product],
           isActive: true,
         },
