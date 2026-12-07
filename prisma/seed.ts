@@ -1,5 +1,6 @@
 import { Gender, PricingProduct } from "../src/generated/prisma/client.js";
 import { prisma } from "../src/models/prisma.js";
+import { testAccounts } from "../src/models/test-accounts.js";
 
 type SeedCreator = {
   id: string;
@@ -15,7 +16,7 @@ const ONBOARDED_AT = new Date("2026-12-01T10:00:00.000Z");
 
 const CREATORS: SeedCreator[] = [
   {
-    id: "10000000-0000-4000-8000-000000000001",
+    id: testAccounts.a,
     displayName: "Ananya Sharma",
     dateOfBirth: "1999-04-14",
     avatarUrl: "https://randomuser.me/api/portraits/women/44.jpg",
@@ -24,7 +25,7 @@ const CREATORS: SeedCreator[] = [
     ratesPaise: { CHAT: 500, VOICE: 700, VIDEO: 1400 },
   },
   {
-    id: "10000000-0000-4000-8000-000000000002",
+    id: testAccounts.b,
     displayName: "Kavya Nair",
     dateOfBirth: "2001-08-22",
     avatarUrl: "https://randomuser.me/api/portraits/women/65.jpg",

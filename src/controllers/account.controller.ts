@@ -1,10 +1,11 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { RequestHandler } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { config } from "../config.js";
 import { Prisma, Gender } from "../generated/prisma/client.js";
 import { hashSessionToken, isSessionToken } from "../middleware/require-session.js";
 import { prisma } from "../models/prisma.js";
+import { testAccounts } from "../models/test-accounts.js";
 
 const google = new OAuth2Client();
 const accessMs = 15 * 60_000;
@@ -76,7 +77,42 @@ function sessionTokens(now: Date, expiresAt = new Date(+now + refreshMs)) {
 }
 
 export const getGoogleConfig: RequestHandler = (_request, response) => {
-  response.json({ webClientId: config.google.webClientId ?? null, iosClientId: config.google.iosClientId ?? null });
+  response.json({
+    webClientId: config.google.webClientId ?? null,
+    iosClientId: config.google.iosClientId ?? null,
+    testLoginEnabled: Boolean(config.testLoginKey),
+  });
+};
+
+export const signInWithTestAccount: RequestHandler = async (request, response) => {
+  if (!config.testLoginKey) {
+    response.sendStatus(404);
+    return;
+  }
+
+  const { account, key }: { account?: unknown; key?: unknown } = request.body ?? {};
+  if (typeof key !== "string" || key.length > 512 ||
+      !timingSafeEqual(createHash("sha256").update(key).digest(), createHash("sha256").update(config.testLoginKey).digest())) {
+    response.status(401).json({ error: "Invalid test access key." });
+    return;
+  }
+  if (account !== "a" && account !== "b") {
+    response.status(400).json({ error: "Choose test account A or B." });
+    return;
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: testAccounts[account], identities: { none: {} } },
+    select: userProfile,
+  });
+  if (!user?.onboardingCompletedAt || !user.creatorProfile?.isActive) {
+    response.status(404).json({ error: "Test account unavailable. Seed the development database and try again." });
+    return;
+  }
+  const now = new Date();
+  const tokens = sessionTokens(now, new Date(+now + 8 * 60 * 60_000));
+  await prisma.authSession.create({ data: { userId: user.id, ...tokens.storage } });
+  response.json({ user: serializeOwnerUser(user), ...tokens.publicTokens });
 };
 
 export const signInWithGoogle: RequestHandler = async (request, response) => {
