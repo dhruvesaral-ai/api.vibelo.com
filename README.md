@@ -3,12 +3,12 @@
 Express API using TypeScript, Prisma 7, and PostgreSQL. Use Node.js 22.12 or newer on a supported LTS release.
 
 1. Run `npm install`.
-2. Copy `.env.example` to `.env` and set `DATABASE_URL` for your PostgreSQL database.
+2. Copy `.env.example` to `.env` and configure `DATABASE_LOCAL_URL` for local development or `DATABASE_URL_POOLED` / `DATABASE_POSTGRES_URL` / `DATABASE_PRISMA_DATABASE_URL` for production (`NODE_ENV=production`).
 3. Run `npm run dev` to start the server in watch mode.
 
 `GET /health` checks whether the API is running. `GET /ready` checks the PostgreSQL connection and returns HTTP 503 if it is unavailable.
 
-For local development, set `DATABASE_URL` to the `vibelo` database on the existing PostgreSQL service at `localhost:5432`.
+When `NODE_ENV` is not `production`, the backend uses `DATABASE_LOCAL_URL` (for example, the `vibelo` database at `localhost:5432`). When `NODE_ENV=production`, the app uses `DATABASE_URL_POOLED` (falling back to `DATABASE_POSTGRES_URL` / `DATABASE_PRISMA_DATABASE_URL`) and Prisma CLI commands use `DATABASE_POSTGRES_URL` / `DATABASE_PRISMA_DATABASE_URL`.
 
 Open `/docs` for the API reference with request and response examples, or follow the link from the backend homepage.
 
