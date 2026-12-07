@@ -37,9 +37,10 @@ export const getConversations: RequestHandler = async (request, response) => {
 
 export const createConversation: RequestHandler = async (request, response) => {
   const userId: string = response.locals.userId;
-  const { peerId, kind = "DIRECT" } = request.body ?? {};
-  if (!validId(peerId) || peerId.toLowerCase() === userId || (kind !== "DIRECT" && kind !== "CREATOR")) {
-    response.status(400).json({ error: "Provide another user's peerId and kind DIRECT or CREATOR." });
+  const { peerId, kind } = request.body ?? {};
+  if (!validId(peerId) || peerId.toLowerCase() === userId ||
+      (kind !== undefined && kind !== "DIRECT" && kind !== "CREATOR")) {
+    response.status(400).json({ error: "Provide another user's peerId and optional kind DIRECT or CREATOR." });
     return;
   }
 
@@ -64,12 +65,13 @@ export const validateConversationId: RequestHandler<{ id: string }> = (request, 
 };
 
 export const getConversation: RequestHandler<{ id: string }> = async (request, response) => {
-  const conversation = await findConversation(request.params.id, response.locals.userId);
+  const userId: string = response.locals.userId;
+  const conversation = await findConversation(request.params.id, userId);
   if (!conversation) {
     response.status(404).json({ error: "Conversation not found." });
     return;
   }
-  const access = await getChatAccess(conversation.id, response.locals.userId);
+  const access = await getChatAccess(conversation, userId);
   response.json({
     conversation,
     ...access,
@@ -124,7 +126,7 @@ export function sendMessage(publishMessage: PublishMessage): RequestHandler<{ id
         console.error("Chat delivery failed", error instanceof Error ? error.name : "");
       });
     }
-    const access = await getChatAccess(request.params.id, response.locals.userId);
+    const access = await getChatAccess(result.conversation, response.locals.userId);
     response.status(result.created ? 201 : 200).json({ message: result.message, access });
   };
 }
