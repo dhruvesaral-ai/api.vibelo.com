@@ -20,7 +20,7 @@ The first Google sign-in creates the account. Access tokens expire after 15 minu
 
 ## Push notifications (FCM)
 
-Set either `FIREBASE_SERVICE_ACCOUNT_JSON` (full Firebase service account JSON) or `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` in the environment to enable push notifications for chat messages. Clients register device tokens via `PUT /api/me/push-tokens` and unregister them on sign-out via `DELETE /api/me/push-tokens`. If Firebase credentials are not configured, push delivery is skipped without affecting API requests.
+Set either `FIREBASE_SERVICE_ACCOUNT_JSON` (full Firebase service account JSON), `FIREBASE_SERVICE_ACCOUNT_PATH` (path to the JSON file), or `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` in the environment to enable push notifications for chat messages. Clients register device tokens via `PUT /api/me/push-tokens` and unregister them on sign-out via `DELETE /api/me/push-tokens`. If Firebase credentials are not configured, push delivery is skipped without affecting API requests.
 
 `src/index.ts` is the entry point. `src/config.ts` loads runtime settings. Controllers and the shared Prisma client live in `src/controllers` and `src/models`.
 

@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 function firstNonEmpty(...values: Array<string | undefined>): string | undefined {
   for (const value of values) {
@@ -14,19 +16,36 @@ type FirebaseServiceAccount = {
   privateKey: string;
 };
 
+function parseServiceAccountObject(parsed: Record<string, unknown>): FirebaseServiceAccount | undefined {
+  const projectId = typeof parsed.project_id === "string" ? parsed.project_id.trim() : "";
+  const clientEmail = typeof parsed.client_email === "string" ? parsed.client_email.trim() : "";
+  const privateKey = typeof parsed.private_key === "string" ? parsed.private_key.replace(/\\n/g, "\n").trim() : "";
+  if (projectId && clientEmail && privateKey) {
+    return { projectId, clientEmail, privateKey };
+  }
+  return undefined;
+}
+
 function parseFirebaseCredentials(): FirebaseServiceAccount | undefined {
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
   if (rawJson) {
     try {
-      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-      const projectId = typeof parsed.project_id === "string" ? parsed.project_id.trim() : "";
-      const clientEmail = typeof parsed.client_email === "string" ? parsed.client_email.trim() : "";
-      const privateKey = typeof parsed.private_key === "string" ? parsed.private_key.replace(/\\n/g, "\n").trim() : "";
-      if (projectId && clientEmail && privateKey) {
-        return { projectId, clientEmail, privateKey };
-      }
+      const account = parseServiceAccountObject(JSON.parse(rawJson) as Record<string, unknown>);
+      if (account) return account;
     } catch {
       console.warn("Invalid FIREBASE_SERVICE_ACCOUNT_JSON; push notifications disabled.");
+      return undefined;
+    }
+  }
+
+  const serviceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH?.trim();
+  if (serviceAccountPath) {
+    try {
+      const content = readFileSync(resolve(process.cwd(), serviceAccountPath), "utf8");
+      const account = parseServiceAccountObject(JSON.parse(content) as Record<string, unknown>);
+      if (account) return account;
+    } catch {
+      console.warn("Could not read FIREBASE_SERVICE_ACCOUNT_PATH; push notifications disabled.");
       return undefined;
     }
   }
