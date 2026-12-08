@@ -8,7 +8,9 @@ import {
   openConversation,
   saveMessage,
 } from "../models/chat.js";
+import { prisma } from "../models/prisma.js";
 import type { PublishMessage } from "../realtime/chat.js";
+import { sendPushToUser } from "../services/push.js";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const validId = (value: unknown): value is string => typeof value === "string" && uuid.test(value);
@@ -125,8 +127,44 @@ export function sendMessage(publishMessage: PublishMessage): RequestHandler<{ id
       void publishMessage(result.participantIds, result.message).catch(error => {
         console.error("Chat delivery failed", error instanceof Error ? error.name : "");
       });
+      void notifyChatRecipient(result.participantIds, response.locals.userId, result.conversation, result.message).catch(error => {
+        console.error("Chat push failed", error instanceof Error ? error.name : "");
+      });
     }
     const access = await getChatAccess(result.conversation, response.locals.userId);
     response.status(result.created ? 201 : 200).json({ message: result.message, access });
   };
+}
+
+async function notifyChatRecipient(
+  participantIds: readonly string[],
+  senderId: string,
+  conversation: { id: string; kind: string; secondUserId: string },
+  message: { id: string; text: string },
+) {
+  const recipientId = participantIds.find(id => id !== senderId);
+  if (!recipientId) return;
+
+  const sender = await prisma.user.findUnique({
+    where: { id: senderId },
+    select: { displayName: true },
+  });
+  const peerName = sender?.displayName ?? "Vibelo user";
+  const isCreatorThread = conversation.kind === "CREATOR";
+
+  await sendPushToUser(recipientId, {
+    title: peerName,
+    body: message.text.length > 180 ? `${message.text.slice(0, 177)}...` : message.text,
+    channelId: "messages",
+    collapseKey: `chat:${conversation.id}`,
+    data: {
+      type: "chat_message",
+      chatId: conversation.id,
+      peerId: senderId,
+      peerName,
+      creatorId: isCreatorThread ? conversation.secondUserId : "",
+      peerIsCreator: isCreatorThread && senderId === conversation.secondUserId ? "true" : "false",
+      messageId: message.id,
+    },
+  });
 }

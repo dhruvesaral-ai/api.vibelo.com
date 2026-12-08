@@ -8,6 +8,38 @@ function firstNonEmpty(...values: Array<string | undefined>): string | undefined
   return undefined;
 }
 
+type FirebaseServiceAccount = {
+  projectId: string;
+  clientEmail: string;
+  privateKey: string;
+};
+
+function parseFirebaseCredentials(): FirebaseServiceAccount | undefined {
+  const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      const projectId = typeof parsed.project_id === "string" ? parsed.project_id.trim() : "";
+      const clientEmail = typeof parsed.client_email === "string" ? parsed.client_email.trim() : "";
+      const privateKey = typeof parsed.private_key === "string" ? parsed.private_key.replace(/\\n/g, "\n").trim() : "";
+      if (projectId && clientEmail && privateKey) {
+        return { projectId, clientEmail, privateKey };
+      }
+    } catch {
+      console.warn("Invalid FIREBASE_SERVICE_ACCOUNT_JSON; push notifications disabled.");
+      return undefined;
+    }
+  }
+
+  const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
+  const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n").trim();
+  if (projectId && clientEmail && privateKey) {
+    return { projectId, clientEmail, privateKey };
+  }
+  return undefined;
+}
+
 const isProduction = process.env.NODE_ENV === "production";
 const port = Number(process.env.PORT ?? "3000");
 const databaseUrl = isProduction
@@ -49,4 +81,5 @@ export const config = {
     appId: process.env.AGORA_APP_ID?.trim() || undefined,
     appCertificate: process.env.AGORA_APP_CERTIFICATE?.trim() || undefined,
   },
+  firebase: parseFirebaseCredentials(),
 };

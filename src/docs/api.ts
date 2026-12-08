@@ -1,5 +1,5 @@
 type Endpoint = {
-  method: "GET" | "POST" | "PATCH" | "PUT";
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   path: string;
   title: string;
   parameters?: string;
@@ -138,6 +138,20 @@ export const apiGroups: ApiGroup[] = [
           },
         },
         errors: "400 invalid input or missing payout details. 409 onboarding incomplete.",
+      },
+      {
+        method: "PUT", path: "/api/me/push-tokens", title: "Register a device push token",
+        parameters: "Bearer token required.",
+        body: { token: "<fcm-device-token>", platform: "ANDROID" },
+        success: "204", response: "No content",
+        errors: "400 invalid token or platform.",
+      },
+      {
+        method: "DELETE", path: "/api/me/push-tokens", title: "Unregister a device push token",
+        parameters: "Bearer token required.",
+        body: { token: "<fcm-device-token>" },
+        success: "204", response: "No content",
+        errors: "400 invalid token.",
       },
       {
         method: "GET", path: "/api/people", title: "Discover people",

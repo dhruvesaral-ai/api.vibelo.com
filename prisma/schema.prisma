@@ -38,6 +38,11 @@ enum ConversationKind {
   CREATOR
 }
 
+enum PushPlatform {
+  ANDROID
+  IOS
+}
+
 model User {
   id                    String         @id @default(uuid()) @db.Uuid
   displayName           String?
@@ -56,6 +61,19 @@ model User {
   firstConversations    Conversation[] @relation("ConversationFirst")
   secondConversations   Conversation[] @relation("ConversationSecond")
   messages              Message[]
+  pushTokens            PushToken[]
+}
+
+model PushToken {
+  id        String       @id @default(uuid()) @db.Uuid
+  userId    String       @db.Uuid
+  token     String       @unique
+  platform  PushPlatform
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model AuthIdentity {
