@@ -9,7 +9,6 @@ function firstNonEmpty(...values: Array<string | undefined>): string | undefined
 }
 
 const isProduction = process.env.NODE_ENV === "production";
-const testLoginKey = process.env.TEST_LOGIN_KEY?.trim();
 const port = Number(process.env.PORT ?? "3000");
 const databaseUrl = isProduction
   ? firstNonEmpty(
@@ -42,7 +41,6 @@ export const config = {
   isProduction,
   port,
   databaseUrl,
-  testLoginKey: testLoginKey && testLoginKey.length >= 32 ? testLoginKey : undefined,
   google: {
     webClientId: process.env.GOOGLE_WEB_CLIENT_ID?.trim() || undefined,
     iosClientId: process.env.GOOGLE_IOS_CLIENT_ID?.trim() || undefined,

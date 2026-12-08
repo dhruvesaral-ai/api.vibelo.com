@@ -1,12 +1,11 @@
 import { Router, type ErrorRequestHandler } from "express";
-import { getGoogleConfig, getMe, listPeople, logout, refreshSession, signInWithGoogle, signInWithTestAccount, updateCreator, updateMe } from "../controllers/account.controller.js";
+import { getGoogleConfig, getMe, listPeople, logout, refreshSession, signInWithGoogle, updateCreator, updateMe } from "../controllers/account.controller.js";
 import { requireSession } from "../middleware/require-session.js";
 
 export const accountRoutes = Router();
 accountRoutes.use((_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 accountRoutes.get("/auth/config", getGoogleConfig);
 accountRoutes.post("/auth/google", signInWithGoogle);
-accountRoutes.post("/auth/test", signInWithTestAccount);
 accountRoutes.post("/auth/refresh", refreshSession);
 accountRoutes.post("/auth/logout", logout);
 accountRoutes.get("/me", requireSession, getMe);

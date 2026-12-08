@@ -18,10 +18,6 @@ Set `GOOGLE_WEB_CLIENT_ID` to the Google Web OAuth client ID. The backend verifi
 
 The first Google sign-in creates the account. Access tokens expire after 15 minutes. Refresh tokens rotate on use and belong to a session that expires after 30 days. `PATCH /api/me` completes onboarding and `PUT /api/me/creator` controls creator visibility.
 
-### Test account sign-in
-
-On the hosted HTTPS backend used by the tester APK, set `TEST_LOGIN_KEY` to a random key of at least 32 characters in the server's environment and share it privately with testers. Use a testing database, apply the committed migrations with `npm run db:deploy`, then run `npm run db:seed` against that same database. Deploy or restart the backend. Test accounts A and B are the seeded creators Ananya Sharma and Kavya Nair. The endpoint issues eight-hour sessions for those two accounts only. Leave `TEST_LOGIN_KEY` unset on deployments where test sign-in should be disabled.
-
 `src/index.ts` is the entry point. `src/config.ts` loads runtime settings. Controllers and the shared Prisma client live in `src/controllers` and `src/models`.
 
 Add your data models in `prisma/schema.prisma`. After adding a model, run `npm run db:migrate -- --name init` against your development database to create and apply a migration. Apply committed migrations in deployed environments with `npm run db:deploy`.
