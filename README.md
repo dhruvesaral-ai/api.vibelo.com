@@ -10,13 +10,13 @@ Express API using TypeScript, Prisma 7, and PostgreSQL. Use Node.js 22.12 or new
 
 When `NODE_ENV` is not `production`, the backend uses `DATABASE_LOCAL_URL` (for example, the `vibelo` database at `localhost:5432`). When `NODE_ENV=production`, the app uses `DATABASE_URL_POOLED` (falling back to `DATABASE_POSTGRES_URL` / `DATABASE_PRISMA_DATABASE_URL`) and Prisma CLI commands use `DATABASE_POSTGRES_URL` / `DATABASE_PRISMA_DATABASE_URL`.
 
-Open `/docs` for the API reference with request and response examples, or follow the link from the backend homepage.
+`GET /` returns service information. `GET /docs` returns the JSON API reference with request and response examples.
 
 ## Google sign-in
 
 Set `GOOGLE_WEB_CLIENT_ID` to the Google Web OAuth client ID. The backend verifies Google ID tokens against this audience. Set `GOOGLE_IOS_CLIENT_ID` to the iOS OAuth client ID if you are using the iOS app. These are public client IDs and no Google client secret is needed for this flow.
 
-The first Google sign-in creates the account. Access tokens expire after 15 minutes. Refresh tokens rotate on use and belong to a session that expires after 30 days. `PATCH /api/me` completes onboarding and `PUT /api/me/creator` controls creator visibility.
+The first Google sign-in creates the account. Access tokens expire after 15 minutes. Refresh tokens rotate on use and belong to a session that expires after 30 days. `PATCH /api/me` completes onboarding and `PUT /api/me/creator` updates payout details on an existing creator profile. Staff manage creator activation.
 
 ## Push notifications (FCM)
 
@@ -30,7 +30,7 @@ Run `npm run build` to generate the Prisma client and compile TypeScript, then `
 
 ## Pricing catalog
 
-Run `npm run db:deploy` to create the pricing catalog and load the starter INR rates. Open `/pricing` for the EJS page or `GET /api/pricing` for JSON. Both accept an optional `creatorId` query parameter. Active creator rates override platform chat, voice, and video rates by product. Photos use shared packs.
+Run `npm run db:deploy` to create the pricing catalog and load the starter INR rates. `GET /api/pricing` returns the JSON catalog and accepts an optional `creatorId` query parameter. `GET /pricing` is an alias. Active creator rates override platform chat, voice, and video rates by product. Photos use shared packs.
 
 Chat is priced at ₹5 for 10 user-side messages per conversation. Voice and video rates are per connected minute. A photo pack's quantity counts successful sends. All API prices are integer paise. The catalog displays offers and rates. Checkout, entitlements, and call metering are separate features.
 
@@ -64,3 +64,29 @@ Apply the migrations and use the same bearer access token as the voice API.
 Connect the Socket.IO client with `auth: { token: accessToken }` and listen for `chat:message`. Merge delivered messages with HTTP results by message ID and sort within a thread by `sequence`. Reload history after reconnecting. Reconnect with a fresh token after access-token refresh.
 
 New direct threads addressed to active creators open through the creator flow. Existing direct threads keep their access. For a creator thread, `firstUserId` is the buyer and `secondUserId` is the creator. Confirmed checkout should create a 10-message `ChatPass` for that conversation using a unique payment reference. Each buyer message consumes one message from the pass while the creator can reply without consuming buyer messages. Photo sending, checkout and creator earnings are pending.
+
+## Creator enquiries and staff tools
+
+Run `npm run db:deploy` against the target database before using the staff tools. Set
+`ADMIN_ACCESS_TOKEN` to a random secret (for example, generate one with
+`openssl rand -hex 32`) in the backend environment. Admin endpoints are disabled
+until the secret is configured. Use the same secret to sign in to the React staff
+pages. Keep it out of the React build. For a separately hosted React app, set
+`WEB_APP_ORIGIN` to its exact origin, including the scheme and any port.
+
+- `POST /api/creator-enquiries` accepts `name`, `phone`, `gender`, `languages`, and
+  `slots`. Success returns the enquiry ID. Availability is interpreted in IST.
+- `GET /api/admin/session` checks the staff bearer token.
+- `GET /api/admin/enquiries` lists enquiries with optional `status` and `after`.
+  `GET`, `PATCH`, and `DELETE /api/admin/enquiries/:id` read, update, and remove an
+  enquiry. Review status is `NEW`, `VERIFIED`, or `REJECTED`.
+- `GET /api/admin/users` lists users with optional `q` and `after`.
+  `POST /api/admin/users` creates a user. `GET` and `PATCH /api/admin/users/:id`
+  read and edit a user. Set `creatorEnabled` to control creator access and pass an
+  optional verified `enquiryId` to link the enquiry in the same transaction.
+
+For a creator who has already signed in with Google on mobile, use their
+existing Vibelo user ID. For a new user created by staff, enter their verified
+Google subject ID to link their mobile sign-in. A user record without an
+identity cannot sign in. Keep existing creators enabled through rollout. The
+migration adds the enquiry table without updating existing user records.

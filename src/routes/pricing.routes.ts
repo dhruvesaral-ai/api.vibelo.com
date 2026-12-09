@@ -1,7 +1,7 @@
 import { Router } from "express";
-import { getPricing, renderPricing } from "../controllers/pricing.controller.js";
+import { getPricing } from "../controllers/pricing.controller.js";
 
 export const pricingRoutes = Router();
 
-pricingRoutes.get("/pricing", renderPricing);
+pricingRoutes.get("/pricing", getPricing);
 pricingRoutes.get("/api/pricing", getPricing);

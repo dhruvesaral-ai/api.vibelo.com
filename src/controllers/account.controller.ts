@@ -270,51 +270,23 @@ export const updateCreator: RequestHandler = async (request, response) => {
   }
 
   const userId: string = response.locals.userId;
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { onboardingCompletedAt: true, creatorProfile: creatorSummary },
-  });
-  if (!user) {
-    response.status(404).json({ error: "Account not found." });
-    return;
-  }
-  if (isActive && !user.onboardingCompletedAt) {
-    response.status(409).json({ error: "Complete onboarding before enabling creator mode." });
+  const existing = await prisma.creatorProfile.findUnique({ where: { userId }, ...creatorSummary });
+  if (!existing || isActive !== existing.isActive) {
+    response.status(403).json({ error: "Creator access is managed by Vibelo staff." });
     return;
   }
 
-  const existing = user.creatorProfile;
-  const resolvedUpi = nextUpi === undefined ? (existing?.upiId ?? null) : nextUpi;
-  const resolvedBank = parsedBank.kind === "omit"
-    ? {
-        bankAccountHolder: existing?.bankAccountHolder ?? null,
-        bankAccountNumber: existing?.bankAccountNumber ?? null,
-        bankIfsc: existing?.bankIfsc ?? null,
-        bankName: existing?.bankName ?? null,
-      }
-    : parsedBank.kind === "clear"
-      ? { bankAccountHolder: null, bankAccountNumber: null, bankIfsc: null, bankName: null }
-      : {
-          bankAccountHolder: parsedBank.accountHolderName,
-          bankAccountNumber: parsedBank.accountNumber,
-          bankIfsc: parsedBank.ifsc,
-          bankName: parsedBank.bankName,
-        };
-
-  const hasUpi = Boolean(resolvedUpi);
-  const hasBank = Boolean(resolvedBank.bankAccountHolder && resolvedBank.bankAccountNumber && resolvedBank.bankIfsc);
-  if (isActive && !hasUpi && !hasBank) {
-    response.status(400).json({
-      error: "Add a UPI ID or bank account details to activate your creator account.",
-    });
-    return;
-  }
-
-  const payload = { isActive, upiId: resolvedUpi, ...resolvedBank };
-  const creatorProfile = await prisma.creatorProfile.upsert({
+  const bank = parsedBank.kind === "omit" ? undefined : parsedBank.kind === "clear"
+    ? { bankAccountHolder: null, bankAccountNumber: null, bankIfsc: null, bankName: null }
+    : {
+        bankAccountHolder: parsedBank.accountHolderName,
+        bankAccountNumber: parsedBank.accountNumber,
+        bankIfsc: parsedBank.ifsc,
+        bankName: parsedBank.bankName,
+      };
+  const creatorProfile = await prisma.creatorProfile.update({
     where: { userId },
-    create: { userId, ...payload },
-    update: payload,
+    data: { upiId: nextUpi, ...bank },
     ...creatorSummary,
   });
   response.json({ creatorProfile: serializeOwnerCreatorProfile(creatorProfile) });

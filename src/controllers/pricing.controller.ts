@@ -2,11 +2,6 @@ import type { Request, Response } from "express";
 import { loadPricingCatalog } from "../models/pricing.js";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const inr = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 0,
-});
 
 async function readCatalog(creatorId: unknown) {
   if (creatorId !== undefined && (typeof creatorId !== "string" || !uuid.test(creatorId))) {
@@ -30,14 +25,4 @@ export async function getPricing(request: Request, response: Response): Promise<
     return;
   }
   response.status(catalog.status).json({ error: catalog.message });
-}
-
-export async function renderPricing(request: Request, response: Response): Promise<void> {
-  const catalog = await readCatalog(request.query.creatorId);
-  response.status(catalog.status).render("pricing", {
-    offers: catalog.status === 200 ? catalog.offers : [],
-    message: catalog.status === 200 ? null : catalog.message,
-    creatorPricing: request.query.creatorId !== undefined,
-    formatPaise: (paise: number) => inr.format(paise / 100),
-  });
 }

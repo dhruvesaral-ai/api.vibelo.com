@@ -112,8 +112,8 @@ export const apiGroups: ApiGroup[] = [
         errors: "400 invalid profile fields.",
       },
       {
-        method: "PUT", path: "/api/me/creator", title: "Set creator mode & payout details",
-        parameters: "Bearer token required. Onboarding must be complete and either a UPI ID or bank details must be provided or already saved to enable creator mode.",
+        method: "PUT", path: "/api/me/creator", title: "Update creator payout details",
+        parameters: "Bearer token required. Send the current isActive value. Staff control creator activation.",
         body: {
           isActive: true,
           upiId: "asha@okaxis",
@@ -137,7 +137,7 @@ export const apiGroups: ApiGroup[] = [
             },
           },
         },
-        errors: "400 invalid input or missing payout details. 409 onboarding incomplete.",
+        errors: "400 invalid input. 403 creator access can only be changed by staff.",
       },
       {
         method: "PUT", path: "/api/me/push-tokens", title: "Register a device push token",
@@ -279,13 +279,27 @@ export const apiGroups: ApiGroup[] = [
     ],
   },
   {
-    id: "pages", title: "HTML pages", endpoints: [
-      { method: "GET", path: "/", title: "Backend homepage", success: "200", response: "text/html" },
-      { method: "GET", path: "/docs", title: "API reference", success: "200", response: "text/html" },
+    id: "creator-enquiries", title: "Creator enquiries", endpoints: [
+      {
+        method: "POST", path: "/api/creator-enquiries", title: "Submit a creator enquiry",
+        parameters: "Availability slots use IST.",
+        body: {
+          name: "Asha Rao", phone: "+919876543210", gender: "WOMAN",
+          languages: ["Hindi", "English"], slots: ["SIX_PM_TO_MIDNIGHT"],
+        },
+        success: "201", response: { id: "00000000-0000-4000-8000-000000000007" },
+        errors: "400 invalid enquiry fields.",
+      },
+    ],
+  },
+  {
+    id: "service", title: "Service information", endpoints: [
+      { method: "GET", path: "/", title: "API entry point", success: "200", response: { service: "Vibelo API", docs: "/docs" } },
+      { method: "GET", path: "/docs", title: "API reference", success: "200", response: "JSON API groups and a chat socket example." },
       {
         method: "GET", path: "/pricing", title: "Pricing catalog",
         parameters: "Optional creatorId uses the same rules as /api/pricing.",
-        success: "200", response: "text/html", errors: "400, 404, or 503 with an HTML error message.",
+        success: "200", response: "Same JSON response as /api/pricing.", errors: "400, 404, or 503 with a JSON error message.",
       },
     ],
   },
