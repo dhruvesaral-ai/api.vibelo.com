@@ -20,16 +20,12 @@ export function mountApiRoutes(app: Express, publishMessage: Parameters<typeof c
     next();
   });
   app.use("/api/admin", (request, response, next) => {
-    const origin = request.get("origin");
-    response.vary("Origin");
-    if (origin && origin === process.env.WEB_APP_ORIGIN?.trim()) {
-      response.set("Access-Control-Allow-Origin", origin);
-      response.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+    response.set("Access-Control-Allow-Origin", "*");
+    if (request.method === "OPTIONS") {
+      response.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE");
       response.set("Access-Control-Allow-Headers", "Content-Type");
-      if (request.method === "OPTIONS") {
-        response.status(204).end();
-        return;
-      }
+      response.status(204).end();
+      return;
     }
     next();
   });
