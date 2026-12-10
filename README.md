@@ -107,3 +107,7 @@ provider's authorized delivery mechanism. Add another provider by implementing
 photo and returns `avatarUrl`. The client then saves that URL through
 `PATCH /api/me`. Apply the profile migration to store languages, city,
 short bio, optional location, and the verified Google email.
+
+The mobile onboarding screens save each step through `PATCH /api/me` and send
+the next `onboardingStep` with the fields. `GET /api/me` returns the saved
+step and profile. The final request sends `{ "completeOnboarding": true }`.

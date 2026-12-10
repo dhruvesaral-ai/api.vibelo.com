@@ -227,12 +227,14 @@ export const updateMe: RequestHandler = async (request, response) => {
         languages: languages === undefined ? undefined : [...new Set<string>(languages.map((language: string) => language.trim()))],
         location: nextLocation,
         onboardingStep,
+        updatedAt: completeOnboarding ? new Date() : undefined,
       },
     });
     if (!completeOnboarding || updated.onboardingCompletedAt) return updated;
     if (!updated.displayName?.trim() || !updated.gender || !updated.dateOfBirth ||
         !adultBirthDate(updated.dateOfBirth.toISOString().slice(0, 10)) ||
-        (updated.onboardingStep === OnboardingStep.Complete && !updated.languages.length)) {
+        (!(name && gender && dateOfBirth) &&
+          (updated.onboardingStep !== OnboardingStep.Complete || !updated.languages.length))) {
       throw new IncompleteOnboardingError();
     }
     return db.user.update({

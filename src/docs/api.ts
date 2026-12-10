@@ -103,7 +103,7 @@ export const apiGroups: ApiGroup[] = [
       },
       {
         method: "PATCH", path: "/api/me", title: "Update your account",
-        parameters: "Bearer token required. To finish onboarding, send displayName, dateOfBirth (YYYY-MM-DD), gender, and completeOnboarding.",
+        parameters: "Bearer token required. Each onboarding request saves its fields and the next onboardingStep. Send completeOnboarding after the required steps are saved.",
         body: { displayName: "Sam", dateOfBirth: "2000-06-15", gender: "PREFER_NOT_TO_SAY", completeOnboarding: true },
         success: "200", response: { user: {
           id: buyer, displayName: "Sam", dateOfBirth: "2000-06-15T00:00:00.000Z", gender: "PREFER_NOT_TO_SAY",
