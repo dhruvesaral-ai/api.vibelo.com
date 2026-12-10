@@ -1,0 +1,58 @@
+import { Busboy, type BusboyInstance } from "@fastify/busboy";
+import type { Request, RequestHandler } from "express";
+import { InvalidImageError, MAX_IMAGE_BYTES, uploadImage } from "../../shared/image-upload/index.js";
+
+function readAvatar(request: Request): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    let parser: BusboyInstance;
+    try {
+      const contentType = request.get("content-type");
+      if (!contentType?.toLowerCase().startsWith("multipart/form-data;")) {
+        throw new InvalidImageError("Send one image in the file field.");
+      }
+      parser = new Busboy({ headers: { ...request.headers, "content-type": contentType }, limits: { files: 1, fields: 0, fileSize: MAX_IMAGE_BYTES + 1 } });
+    } catch {
+      reject(new InvalidImageError("Send one image in the file field."));
+      return;
+    }
+
+    const chunks: Buffer[] = [];
+    let invalid = false;
+    parser.on("file", (field, stream) => {
+      if (field !== "file") invalid = true;
+      stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+      stream.on("limit", () => { invalid = true; });
+      stream.on("error", reject);
+    });
+    parser.on("filesLimit", () => { invalid = true; });
+    parser.on("fieldsLimit", () => { invalid = true; });
+    parser.on("error", () => reject(new InvalidImageError("The image upload is incomplete.")));
+    function abort() {
+      parser.destroy();
+      reject(new InvalidImageError("The image upload is incomplete."));
+    }
+    request.once("aborted", abort);
+    parser.once("close", () => request.off("aborted", abort));
+    parser.once("finish", () => {
+      request.off("aborted", abort);
+      if (invalid || !chunks.length) reject(new InvalidImageError("Send one image no larger than 5 MiB."));
+      else resolve(Buffer.concat(chunks));
+    });
+    request.pipe(parser);
+  });
+}
+
+export const uploadProfileAvatar: RequestHandler = async (request, response) => {
+  try {
+    const bytes = await readAvatar(request);
+    const image = await uploadImage({ bytes, folder: "/avatars", visibility: "public" });
+    response.status(201).json({ avatarUrl: image.url });
+  } catch (error) {
+    if (error instanceof InvalidImageError) {
+      response.status(400).json({ error: error.message });
+      return;
+    }
+    console.error("Avatar upload failed", error instanceof Error ? error.message : "");
+    response.status(503).json({ error: "Could not upload your photo. Try again shortly." });
+  }
+};

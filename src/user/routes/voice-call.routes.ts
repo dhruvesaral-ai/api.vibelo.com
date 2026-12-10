@@ -7,7 +7,7 @@ import {
   startVoiceCall,
   validateVoiceCallId,
 } from "../controllers/voice-call.controller.js";
-import { requireSession } from "../middleware/require-session.js";
+import { requireSession } from "../require-session.js";
 
 export const voiceCallRoutes = Router();
 

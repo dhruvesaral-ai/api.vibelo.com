@@ -22,7 +22,7 @@ The first Google sign-in creates the account. Access tokens expire after 15 minu
 
 Set either `FIREBASE_SERVICE_ACCOUNT_JSON` (full Firebase service account JSON), `FIREBASE_SERVICE_ACCOUNT_PATH` (path to the JSON file), or `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` in the environment to enable push notifications for chat messages. Clients register device tokens via `PUT /api/me/push-tokens` and unregister them on sign-out via `DELETE /api/me/push-tokens`. If Firebase credentials are not configured, push delivery is skipped without affecting API requests.
 
-`src/index.ts` is the entry point. `src/config.ts` loads runtime settings. Controllers and the shared Prisma client live in `src/controllers` and `src/models`.
+`src/index.ts` is the entry point. `src/config.ts` loads runtime settings. Feature controllers live with their routes. The Prisma client lives in `src/shared/prisma.ts`.
 
 Add your data models in `prisma/schema.prisma`. After adding a model, run `npm run db:migrate -- --name init` against your development database to create and apply a migration. Apply committed migrations in deployed environments with `npm run db:deploy`.
 
@@ -67,22 +67,24 @@ New direct threads addressed to active creators open through the creator flow. E
 
 ## Creator enquiries and staff tools
 
-Run `npm run db:deploy` against the target database before using the staff tools. Set
-`ADMIN_ACCESS_TOKEN` to a random secret (for example, generate one with
-`openssl rand -hex 32`) in the backend environment. Admin endpoints are disabled
-until the secret is configured. Use the same secret to sign in to the React staff
-pages. Keep it out of the React build. For a separately hosted React app, set
+Run `npm run db:deploy` against the target database. Enquiry and admin endpoints
+are open and should be served only in a trusted environment while admin
+authentication is disabled. For a separately hosted React app, set
 `WEB_APP_ORIGIN` to its exact origin, including the scheme and any port.
+
+Admin routes and controllers live in `src/admin`. Mobile routes, controllers,
+and session middleware live in `src/user`. Controllers own their Prisma queries.
+`src/shared` contains reusable helpers, and `src/routes/index.ts` mounts both sides.
 
 - `POST /api/creator-enquiries` accepts `name`, `phone`, `gender`, `languages`, and
   `slots`. Success returns the enquiry ID. Availability is interpreted in IST.
-- `GET /api/admin/session` checks the staff bearer token.
 - `GET /api/admin/enquiries` lists enquiries with optional `status` and `after`.
   `GET`, `PATCH`, and `DELETE /api/admin/enquiries/:id` read, update, and remove an
   enquiry. Review status is `NEW`, `VERIFIED`, or `REJECTED`.
 - `GET /api/admin/users` lists users with optional `q` and `after`.
   `POST /api/admin/users` creates a user. `GET` and `PATCH /api/admin/users/:id`
-  read and edit a user. Set `creatorEnabled` to control creator access and pass an
+  read and edit a user. Set `role` to `user` (the default) or `admin`. Set
+  `creatorEnabled` to control creator access independently and pass an
   optional verified `enquiryId` to link the enquiry in the same transaction.
 
 For a creator who has already signed in with Google on mobile, use their
@@ -90,3 +92,18 @@ existing Vibelo user ID. For a new user created by staff, enter their verified
 Google subject ID to link their mobile sign-in. A user record without an
 identity cannot sign in. Keep existing creators enabled through rollout. The
 migration adds the enquiry table without updating existing user records.
+
+## Profile details and image uploads
+
+Set `IMAGEKIT_PRIVATE_KEY` on the backend. `IMAGE_UPLOAD_PROVIDER` defaults to
+`imagekit`. The shared `uploadImage` helper in `src/shared/image-upload`
+accepts image bytes, a destination folder, and public or private visibility.
+It returns a provider name, file ID, and asset URL. Private URLs require the
+provider's authorized delivery mechanism. Add another provider by implementing
+`ImageUploadProvider` and registering it in the helper.
+
+`POST /api/me/avatar` requires a mobile access token and accepts one multipart
+`file` field with a JPEG, PNG, or WebP up to 5 MiB. It uploads a public profile
+photo and returns `avatarUrl`. The client then saves that URL through
+`PATCH /api/me`. Apply the profile migration to store languages, city,
+short bio, optional location, and the verified Google email.

@@ -1,5 +1,5 @@
 import { Gender, PricingProduct } from "../src/generated/prisma/client.js";
-import { prisma } from "../src/models/prisma.js";
+import { prisma } from "../src/shared/prisma.js";
 
 type SeedCreator = {
   id: string;

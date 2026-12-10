@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { RequestHandler } from "express";
-import { prisma } from "../models/prisma.js";
+import { prisma } from "../shared/prisma.js";
 
 export function activeAccessSessionFilter(now = new Date()) {
   return { accessExpiresAt: { gt: now }, expiresAt: { gt: now }, revokedAt: null };

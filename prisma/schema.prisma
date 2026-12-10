@@ -8,6 +8,11 @@ datasource db {
   provider = "postgresql"
 }
 
+enum UserRole {
+  user
+  admin
+}
+
 enum Gender {
   WOMAN
   MAN
@@ -44,11 +49,17 @@ enum PushPlatform {
 }
 
 model User {
+  role                  UserRole       @default(user)
   id                    String         @id @default(uuid()) @db.Uuid
   displayName           String?
   dateOfBirth           DateTime?      @db.Date
   gender                Gender?
   avatarUrl             String?
+  email                 String?
+  city                  String?
+  shortBio              String?
+  languages             String[]       @default([])
+  location              Json?
   vibe                  String?
   onboardingCompletedAt DateTime?
   createdAt             DateTime       @default(now())

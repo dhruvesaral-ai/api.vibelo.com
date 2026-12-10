@@ -1,7 +1,7 @@
 import { cert, getApp, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
 import { config } from "../config.js";
-import { prisma } from "../models/prisma.js";
+import { prisma } from "./prisma.js";
 
 const STALE_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",

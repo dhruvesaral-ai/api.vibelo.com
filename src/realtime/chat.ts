@@ -1,8 +1,8 @@
 import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
 import type { Message } from "../generated/prisma/client.js";
-import { activeAccessSessionFilter, findAccessSession } from "../middleware/require-session.js";
-import { prisma } from "../models/prisma.js";
+import { activeAccessSessionFilter, findAccessSession } from "../user/require-session.js";
+import { prisma } from "../shared/prisma.js";
 
 export type PublishMessage = (userIds: readonly string[], message: Message) => Promise<void>;
 

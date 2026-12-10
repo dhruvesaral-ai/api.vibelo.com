@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
-import { PushPlatform } from "../generated/prisma/client.js";
-import { prisma } from "../models/prisma.js";
+import { PushPlatform } from "../../generated/prisma/client.js";
+import { prisma } from "../../shared/prisma.js";
 
 function parseToken(raw: unknown): string | null {
   if (typeof raw !== "string") return null;

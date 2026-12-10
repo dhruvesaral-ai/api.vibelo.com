@@ -7,8 +7,8 @@ import {
   sendMessage,
   validateConversationId,
 } from "../controllers/chat.controller.js";
-import { requireSession } from "../middleware/require-session.js";
-import type { PublishMessage } from "../realtime/chat.js";
+import { requireSession } from "../require-session.js";
+import type { PublishMessage } from "../../realtime/chat.js";
 
 export function createChatRoutes(publishMessage: PublishMessage) {
   const router = Router();

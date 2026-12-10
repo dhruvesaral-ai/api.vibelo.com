@@ -1,8 +1,9 @@
 import { Router, type ErrorRequestHandler } from "express";
 import { getGoogleConfig, getMe, listPeople, logout, refreshSession, signInWithGoogle, updateCreator, updateMe } from "../controllers/account.controller.js";
 import { registerPushToken, unregisterPushToken } from "../controllers/notification.controller.js";
-import { requireSession } from "../middleware/require-session.js";
+import { requireSession } from "../require-session.js";
 
+import { uploadProfileAvatar } from "../controllers/profile-avatar.controller.js";
 export const accountRoutes = Router();
 accountRoutes.use((_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 accountRoutes.get("/auth/config", getGoogleConfig);
@@ -11,6 +12,7 @@ accountRoutes.post("/auth/refresh", refreshSession);
 accountRoutes.post("/auth/logout", logout);
 accountRoutes.get("/me", requireSession, getMe);
 accountRoutes.patch("/me", requireSession, updateMe);
+accountRoutes.post("/me/avatar", requireSession, uploadProfileAvatar);
 accountRoutes.put("/me/creator", requireSession, updateCreator);
 accountRoutes.put("/me/push-tokens", requireSession, registerPushToken);
 accountRoutes.delete("/me/push-tokens", requireSession, unregisterPushToken);

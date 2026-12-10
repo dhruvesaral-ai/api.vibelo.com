@@ -1,0 +1,6 @@
+ALTER TABLE "User"
+  ADD COLUMN "email" TEXT,
+  ADD COLUMN "city" TEXT,
+  ADD COLUMN "shortBio" TEXT,
+  ADD COLUMN "languages" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  ADD COLUMN "location" JSONB;

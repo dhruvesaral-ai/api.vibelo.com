@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import type { RequestHandler } from "express";
 import { OAuth2Client } from "google-auth-library";
-import { config } from "../config.js";
-import { Prisma, Gender } from "../generated/prisma/client.js";
-import { hashSessionToken, isSessionToken } from "../middleware/require-session.js";
-import { prisma } from "../models/prisma.js";
+import { config } from "../../config.js";
+import { Prisma, Gender } from "../../generated/prisma/client.js";
+import { hashSessionToken, isSessionToken } from "../require-session.js";
+import { prisma } from "../../shared/prisma.js";
 
 const google = new OAuth2Client();
 const accessMs = 15 * 60_000;
@@ -21,6 +21,7 @@ const creatorSummary = {
 } as const;
 const userProfile = {
   id: true, displayName: true, dateOfBirth: true, gender: true, avatarUrl: true, vibe: true,
+  email: true, city: true, shortBio: true, languages: true, location: true,
   onboardingCompletedAt: true, createdAt: true, creatorProfile: creatorSummary,
 } satisfies Prisma.UserSelect;
 
@@ -91,9 +92,12 @@ export const signInWithGoogle: RequestHandler = async (request, response) => {
   }
 
   let subject: string | undefined;
+  let verifiedEmail: string | undefined;
   try {
     const ticket = await google.verifyIdToken({ idToken, audience: config.google.webClientId });
-    subject = ticket.getPayload()?.sub;
+    const payload = ticket.getPayload();
+    subject = payload?.sub;
+    if (payload?.email_verified && payload.email) verifiedEmail = payload.email;
   } catch {
     response.status(401).json({ error: "Invalid Google ID token." });
     return;
@@ -110,16 +114,19 @@ export const signInWithGoogle: RequestHandler = async (request, response) => {
   if (!account) {
     try {
       account = await prisma.authIdentity.create({
-        data: { ...identity, user: { create: {} } }, select,
+        data: { ...identity, user: { create: { email: verifiedEmail } } }, select,
       });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
       account = await prisma.authIdentity.findUniqueOrThrow({ where, select });
     }
   }
+  const user = verifiedEmail && verifiedEmail !== account.user.email
+    ? await prisma.user.update({ where: { id: account.user.id }, data: { email: verifiedEmail }, select: userProfile })
+    : account.user;
   const tokens = sessionTokens(new Date());
-  await prisma.authSession.create({ data: { userId: account.user.id, ...tokens.storage } });
-  response.json({ user: serializeOwnerUser(account.user), ...tokens.publicTokens });
+  await prisma.authSession.create({ data: { userId: user.id, ...tokens.storage } });
+  response.json({ user: serializeOwnerUser(user), ...tokens.publicTokens });
 };
 
 export const refreshSession: RequestHandler = async (request, response) => {
@@ -164,18 +171,45 @@ function validBirthDate(value: unknown): value is string {
     value >= "1900-01-01" && +date < Date.now();
 }
 
+function adultBirthDate(value: string, now = new Date()): boolean {
+  const year = now.getUTCFullYear() - 18;
+  const monthDay = now.toISOString().slice(5, 10);
+  return value <= `${year}-${monthDay}`;
+}
+
+function profileLocation(value: unknown) {
+  if (value === undefined) return undefined;
+  if (value === null) return Prisma.DbNull;
+  if (typeof value !== "object") return false;
+  const { latitude, longitude } = value as Record<string, unknown>;
+  if (typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+      typeof longitude !== "number" || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return false;
+  return { latitude, longitude, updatedAt: new Date().toISOString() };
+}
+
 export const updateMe: RequestHandler = async (request, response) => {
-  const { displayName, dateOfBirth, gender, avatarUrl, vibe, completeOnboarding } = request.body ?? {};
+  const { displayName, dateOfBirth, gender, avatarUrl, vibe, completeOnboarding,
+    city, shortBio, languages, location } = request.body ?? {};
   const name = typeof displayName === "string" ? displayName.trim() : "";
+  const nextLocation = profileLocation(location);
   if ((displayName !== undefined && (!name || name.length > 80)) ||
       (dateOfBirth !== undefined && !validBirthDate(dateOfBirth)) ||
       (gender !== undefined && !Object.values(Gender).includes(gender)) ||
       (avatarUrl !== undefined && avatarUrl !== null &&
         (typeof avatarUrl !== "string" || avatarUrl.length > 2048 || URL.parse(avatarUrl)?.protocol !== "https:")) ||
       (vibe !== undefined && vibe !== null && (typeof vibe !== "string" || vibe.length > 120)) ||
+      (city !== undefined && city !== null && (typeof city !== "string" || city.trim().length > 120)) ||
+      (shortBio !== undefined && shortBio !== null && (typeof shortBio !== "string" || shortBio.trim().length > 300)) ||
+      (languages !== undefined && (!Array.isArray(languages) || languages.length > 12 ||
+        languages.some(language => typeof language !== "string" || !language.trim() || language.trim().length > 40))) ||
+      nextLocation === false ||
       (completeOnboarding !== undefined && typeof completeOnboarding !== "boolean") ||
       (completeOnboarding && (!name || !dateOfBirth || !gender))) {
     response.status(400).json({ error: "Invalid profile fields. Onboarding requires display name, date of birth, and gender." });
+    return;
+  }
+  if (dateOfBirth !== undefined && !adultBirthDate(dateOfBirth)) {
+    response.status(400).json({ error: "You must be at least 18 to use Vibelo." });
     return;
   }
 
@@ -189,6 +223,10 @@ export const updateMe: RequestHandler = async (request, response) => {
       data: {
         displayName: displayName === undefined ? undefined : name,
         gender, dateOfBirth: dateOfBirth === undefined ? undefined : new Date(dateOfBirth), avatarUrl, vibe,
+        city: typeof city === "string" ? city.trim() || null : city,
+        shortBio: typeof shortBio === "string" ? shortBio.trim() || null : shortBio,
+        languages: languages === undefined ? undefined : [...new Set<string>(languages.map((language: string) => language.trim()))],
+        location: nextLocation,
       },
     });
   });
