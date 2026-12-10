@@ -41,7 +41,7 @@ function configuredProvider(): ImageUploadProvider {
   const name = process.env.IMAGE_UPLOAD_PROVIDER?.trim() || "imagekit";
   switch (name) {
     case "imagekit":
-      return imageKitProvider(process.env.IMAGEKIT_PRIVATE_KEY?.trim());
+      return imageKitProvider(process.env.IMAGE_KIT_PRIVATE_KEY?.trim());
     default:
       throw new Error("Unsupported image upload provider.");
   }

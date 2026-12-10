@@ -95,7 +95,7 @@ migration adds the enquiry table without updating existing user records.
 
 ## Profile details and image uploads
 
-Set `IMAGEKIT_PRIVATE_KEY` on the backend. `IMAGE_UPLOAD_PROVIDER` defaults to
+Set `IMAGE_KIT_PRIVATE_KEY` on the backend. `IMAGE_UPLOAD_PROVIDER` defaults to
 `imagekit`. The shared `uploadImage` helper in `src/shared/image-upload`
 accepts image bytes, a destination folder, and public or private visibility.
 It returns a provider name, file ID, and asset URL. Private URLs require the
