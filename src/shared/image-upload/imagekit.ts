@@ -14,7 +14,7 @@ export function imageKitProvider(privateKey: string | undefined): ImageUploadPro
       body.set("isPrivateFile", String(visibility === "private"));
       body.set("useUniqueFileName", "false");
       body.set("overwriteFile", "false");
-      body.set("checks", `"file.mime" == "${mimeType}"`);
+      body.set("checks", `"file.mime" IN ["${mimeType}"]`);
 
       const response = await fetch(endpoint, {
         method: "POST",
@@ -25,7 +25,9 @@ export function imageKitProvider(privateKey: string | undefined): ImageUploadPro
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw new Error(`ImageKit upload failed (HTTP ${response.status}).`);
+        const requestId = response.headers.get("x-ik-requestId");
+        const reference = requestId && /^[a-zA-Z0-9_-]{1,128}$/.test(requestId) ? `, request ${requestId}` : "";
+        throw new Error(`ImageKit upload failed (HTTP ${response.status}${reference}).`);
       }
 
       const file = await response.json() as { fileId?: unknown; url?: unknown } | null;
