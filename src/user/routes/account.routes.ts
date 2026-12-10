@@ -3,8 +3,6 @@ import { getGoogleConfig, getMe, listPeople, logout, refreshSession, signInWithG
 import { registerPushToken, unregisterPushToken } from "../controllers/notification.controller.js";
 import { requireSession } from "../require-session.js";
 import { listDiscoveryCreators } from "../controllers/discovery.controller.js";
-import { getCreatorMedia, removeCreatorVoice, updateCreatorMedia, uploadCreatorPhoto, uploadCreatorVoice } from "../controllers/creator-media.controller.js";
-import { operationErrors } from "../../shared/enquiry-support.js";
 
 import { uploadProfileAvatar } from "../controllers/profile-avatar.controller.js";
 export const accountRoutes = Router();
@@ -17,11 +15,6 @@ accountRoutes.get("/me", requireSession, getMe);
 accountRoutes.patch("/me", requireSession, updateMe);
 accountRoutes.post("/me/avatar", requireSession, uploadProfileAvatar);
 accountRoutes.put("/me/creator", requireSession, updateCreator);
-accountRoutes.get("/me/creator/media", requireSession, getCreatorMedia, operationErrors);
-accountRoutes.put("/me/creator/media", requireSession, updateCreatorMedia, operationErrors);
-accountRoutes.post("/me/creator/media/photos", requireSession, uploadCreatorPhoto, operationErrors);
-accountRoutes.post("/me/creator/media/voice", requireSession, uploadCreatorVoice, operationErrors);
-accountRoutes.delete("/me/creator/media/voice", requireSession, removeCreatorVoice, operationErrors);
 accountRoutes.put("/me/push-tokens", requireSession, registerPushToken);
 accountRoutes.delete("/me/push-tokens", requireSession, unregisterPushToken);
 accountRoutes.get("/people", requireSession, listPeople);

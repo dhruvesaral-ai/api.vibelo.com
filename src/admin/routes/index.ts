@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { operationErrors } from "../../shared/enquiry-support.js";
 import { createSubscription, getActivePlan, listAdminSubscriptions, publishPlan, updateSubscription } from "../../shared/pricing-catalog.js";
+import { getCreatorMedia, removeCreatorVoice, updateCreatorMedia, uploadCreatorPhoto, uploadCreatorVoice } from "../controllers/creator-media.controller.js";
 import {
   createUser, deleteEnquiry, getEnquiry, getUser, listEnquiries, listUsers, updateEnquiry, updateUser,
 } from "../controllers/operations.controller.js";
@@ -19,6 +20,11 @@ adminRoutes.get("/users", listUsers);
 adminRoutes.get("/users/:id", getUser);
 adminRoutes.post("/users", createUser);
 adminRoutes.patch("/users/:id", updateUser);
+adminRoutes.get("/users/:id/creator/media", getCreatorMedia);
+adminRoutes.patch("/users/:id/creator/media", updateCreatorMedia);
+adminRoutes.post("/users/:id/creator/media/photos", uploadCreatorPhoto);
+adminRoutes.post("/users/:id/creator/media/voice", uploadCreatorVoice);
+adminRoutes.delete("/users/:id/creator/media/voice", removeCreatorVoice);
 adminRoutes.get("/subscriptions", listAdminSubscriptions);
 adminRoutes.post("/subscriptions", createSubscription);
 adminRoutes.patch("/subscriptions/:id", updateSubscription);

@@ -1,9 +1,11 @@
 import type { RequestHandler } from "express";
-import { InputError, record } from "../../shared/enquiry-support.js";
+import { id, InputError, record } from "../../shared/enquiry-support.js";
 import { InvalidImageError, uploadImage } from "../../shared/image-upload/index.js";
 import { prisma } from "../../shared/prisma.js";
 import { uploadVoiceSample } from "../../shared/upload-voice-sample.js";
-import { readMediaFile } from "./profile-avatar.controller.js";
+import { readMediaFile } from "../../user/controllers/profile-avatar.controller.js";
+
+type MediaHandler = RequestHandler<{ id: string }>;
 
 const maxPhotos = 5;
 const maxBytes = 4 * 1024 * 1024;
@@ -26,12 +28,12 @@ function orderedPhotos(value: unknown): string[] {
   return value;
 }
 
-export const getCreatorMedia: RequestHandler = async (_request, response) => {
-  response.json({ media: await mediaFor(response.locals.userId) });
+export const getCreatorMedia: MediaHandler = async (request, response) => {
+  response.json({ media: await mediaFor(id(request.params.id)) });
 };
 
-export const updateCreatorMedia: RequestHandler = async (request, response) => {
-  const userId: string = response.locals.userId;
+export const updateCreatorMedia: MediaHandler = async (request, response) => {
+  const userId = id(request.params.id);
   const body = record(request.body);
   const current = await mediaFor(userId);
   const photoUrls = orderedPhotos(body.photoUrls);
@@ -51,9 +53,9 @@ export const updateCreatorMedia: RequestHandler = async (request, response) => {
   response.json({ media: await mediaFor(userId) });
 };
 
-function uploadCreatorMedia(voice: boolean): RequestHandler {
+function uploadCreatorMedia(voice: boolean): MediaHandler {
   return async (request, response) => {
-    const userId: string = response.locals.userId;
+    const userId = id(request.params.id);
     const current = await mediaFor(userId);
     if (!voice && current.photoUrls.length >= maxPhotos) {
       throw new InputError("A creator profile can have up to five photos.", 409);
@@ -82,8 +84,8 @@ function uploadCreatorMedia(voice: boolean): RequestHandler {
 export const uploadCreatorPhoto = uploadCreatorMedia(false);
 export const uploadCreatorVoice = uploadCreatorMedia(true);
 
-export const removeCreatorVoice: RequestHandler = async (_request, response) => {
-  const userId: string = response.locals.userId;
+export const removeCreatorVoice: MediaHandler = async (request, response) => {
+  const userId = id(request.params.id);
   const result = await prisma.creatorProfile.updateMany({
     where: { userId, isActive: true }, data: { voiceSampleUrl: null },
   });
