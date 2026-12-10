@@ -2,6 +2,9 @@
 CREATE TYPE "UserRole" AS ENUM ('user', 'admin');
 
 -- CreateEnum
+CREATE TYPE "OnboardingStep" AS ENUM ('Location', 'Gender', 'DateOfBirth', 'Name', 'ProfilePicture', 'Languages', 'Complete');
+
+-- CreateEnum
 CREATE TYPE "Gender" AS ENUM ('WOMAN', 'MAN', 'NON_BINARY', 'PREFER_NOT_TO_SAY');
 
 -- CreateEnum
@@ -39,6 +42,7 @@ CREATE TABLE "User" (
     "languages" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "location" JSONB,
     "vibe" TEXT,
+    "onboardingStep" "OnboardingStep" NOT NULL DEFAULT 'Location',
     "onboardingCompletedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
