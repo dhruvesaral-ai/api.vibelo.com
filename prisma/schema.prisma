@@ -144,6 +144,7 @@ model VoiceCall {
 model CreatorProfile {
   userId            String         @id @db.Uuid
   isActive          Boolean        @default(false)
+  isOnline          Boolean        @default(false)
   upiId             String?
   bankAccountHolder String?
   bankAccountNumber String?
@@ -153,6 +154,26 @@ model CreatorProfile {
   updatedAt         DateTime       @updatedAt
   user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   pricingOffers     PricingOffer[]
+}
+
+model Subscription {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String
+  coinAmount Int
+  pricePaise Int
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Plan {
+  id                  String   @id @default(uuid()) @db.Uuid
+  voiceCoinsPerMinute Int
+  videoCoinsPerMinute Int
+  chatCoinsPerMessage Int
+  photoCoinsPerPhoto  Int
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
 }
 
 model PricingOffer {

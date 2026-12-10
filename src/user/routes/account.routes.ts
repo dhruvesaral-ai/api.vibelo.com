@@ -2,6 +2,7 @@ import { Router, type ErrorRequestHandler } from "express";
 import { getGoogleConfig, getMe, listPeople, logout, refreshSession, signInWithGoogle, updateCreator, updateMe } from "../controllers/account.controller.js";
 import { registerPushToken, unregisterPushToken } from "../controllers/notification.controller.js";
 import { requireSession } from "../require-session.js";
+import { listDiscoveryCreators } from "../controllers/discovery.controller.js";
 
 import { uploadProfileAvatar } from "../controllers/profile-avatar.controller.js";
 export const accountRoutes = Router();
@@ -17,6 +18,7 @@ accountRoutes.put("/me/creator", requireSession, updateCreator);
 accountRoutes.put("/me/push-tokens", requireSession, registerPushToken);
 accountRoutes.delete("/me/push-tokens", requireSession, unregisterPushToken);
 accountRoutes.get("/people", requireSession, listPeople);
+accountRoutes.get("/discovery/creators", requireSession, listDiscoveryCreators);
 
 const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
   console.error("Account request failed", error instanceof Error ? error.name : "");
