@@ -55,6 +55,7 @@ export const deleteEnquiry: RequestHandler<{ id: string }> = async (request, res
 
 const adminUserSelect = {
   id: true, role: true, displayName: true, dateOfBirth: true, gender: true, avatarUrl: true, vibe: true,
+  city: true, shortBio: true, languages: true,
   onboardingCompletedAt: true, createdAt: true,
   creatorProfile: { select: { isActive: true } },
   creatorEnquiry: { select: { id: true } },
@@ -79,7 +80,7 @@ export const getUser: RequestHandler<{ id: string }> = async (request, response)
 };
 
 function userFields(body: Record<string, unknown>, creating: boolean) {
-  const data: Pick<Prisma.UserUncheckedCreateInput, "displayName" | "gender" | "dateOfBirth" | "vibe" | "avatarUrl" | "role"> = {};
+  const data: Pick<Prisma.UserUncheckedCreateInput, "displayName" | "gender" | "dateOfBirth" | "vibe" | "avatarUrl" | "role" | "city" | "shortBio" | "languages"> = {};
   if (body.displayName !== undefined || creating) data.displayName = string(body.displayName, "a display name", 100);
   if (body.role !== undefined) data.role = choice(body.role, Object.values(UserRole), "user role");
   if (body.gender !== undefined) data.gender = body.gender === null ? null : choice(body.gender, Object.values(Gender), "gender");
@@ -95,6 +96,14 @@ function userFields(body: Record<string, unknown>, creating: boolean) {
     }
   }
   if (body.vibe !== undefined) data.vibe = body.vibe === null ? null : string(body.vibe, "a vibe", 100);
+  if (body.city !== undefined) data.city = body.city === null ? null : string(body.city, "a city", 120);
+  if (body.shortBio !== undefined) data.shortBio = body.shortBio === null ? null : string(body.shortBio, "a short bio", 300);
+  if (body.languages !== undefined) {
+    if (!Array.isArray(body.languages) || body.languages.length > 12) {
+      throw new InputError("Enter up to 12 languages.");
+    }
+    data.languages = [...new Set(body.languages.map(language => string(language, "a language", 40)))];
+  }
   if (body.avatarUrl !== undefined) {
     const avatarUrl = body.avatarUrl === null ? null : string(body.avatarUrl, "an avatar URL", 2048);
     if (avatarUrl && URL.parse(avatarUrl)?.protocol !== "https:") throw new InputError("Enter an HTTPS avatar URL.");
