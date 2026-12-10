@@ -57,7 +57,7 @@ const adminUserSelect = {
   id: true, role: true, displayName: true, dateOfBirth: true, gender: true, avatarUrl: true, vibe: true,
   city: true, shortBio: true, languages: true,
   onboardingCompletedAt: true, createdAt: true,
-  creatorProfile: { select: { isActive: true } },
+  creatorProfile: { select: { isActive: true, isOnline: true } },
   creatorEnquiry: { select: { id: true } },
   identities: { select: { provider: true } },
 } satisfies Prisma.UserSelect;
@@ -75,8 +75,34 @@ export const listUsers: RequestHandler = async (request, response) => {
 };
 
 export const getUser: RequestHandler<{ id: string }> = async (request, response) => {
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: id(request.params.id) }, select: adminUserSelect });
-  response.json({ user });
+  const { creatorProfile, ...user } = await prisma.user.findUniqueOrThrow({
+    where: { id: id(request.params.id) },
+    select: {
+      ...adminUserSelect,
+      creatorProfile: {
+        select: {
+          ...adminUserSelect.creatorProfile.select,
+          upiId: true, bankAccountHolder: true, bankAccountNumber: true, bankIfsc: true, bankName: true,
+        },
+      },
+    },
+  });
+  response.json({
+    user: {
+      ...user,
+      creatorProfile: creatorProfile && {
+        isActive: creatorProfile.isActive,
+        isOnline: creatorProfile.isOnline,
+        payoutFields: {
+          upiId: Boolean(creatorProfile.upiId),
+          bankAccountHolder: Boolean(creatorProfile.bankAccountHolder),
+          bankAccountNumber: Boolean(creatorProfile.bankAccountNumber),
+          bankIfsc: Boolean(creatorProfile.bankIfsc),
+          bankName: Boolean(creatorProfile.bankName),
+        },
+      },
+    },
+  });
 };
 
 function userFields(body: Record<string, unknown>, creating: boolean) {
@@ -122,6 +148,16 @@ function saveUser(creating: boolean): RequestHandler {
     const enquiryId = body.enquiryId === undefined ? undefined : id(body.enquiryId);
     const userId = creating ? undefined : id(request.params.id);
     const creatorEnabled = body.creatorEnabled;
+    const isOnline = body.isOnline;
+    if (isOnline !== undefined && typeof isOnline !== "boolean") {
+      throw new InputError("Online status must be a boolean.");
+    }
+    if (isOnline !== undefined && typeof creatorEnabled !== "boolean") {
+      throw new InputError("Provide creator access when updating online status.");
+    }
+    if (isOnline === true && creatorEnabled === false) {
+      throw new InputError("Enable creator access before marking this profile online.");
+    }
     const googleSubject = body.googleSubject === undefined ? undefined : string(body.googleSubject, "the Google subject", 255);
     if (googleSubject && !/^\d{1,255}$/.test(googleSubject)) throw new InputError("Enter the numeric Google subject ID.");
     if (enquiryId && creatorEnabled !== true) throw new InputError("Enable creator access to link an enquiry.");
@@ -141,11 +177,11 @@ function saveUser(creating: boolean): RequestHandler {
       if (creatorEnabled === true) {
         await db.creatorProfile.upsert({
           where: { userId: account.id },
-          create: { userId: account.id, isActive: true },
-          update: { isActive: true },
+          create: { userId: account.id, isActive: true, ...(isOnline === undefined ? {} : { isOnline }) },
+          update: { isActive: true, ...(isOnline === undefined ? {} : { isOnline }) },
         });
       } else if (creatorEnabled === false && !creating) {
-        await db.creatorProfile.updateMany({ where: { userId: account.id }, data: { isActive: false } });
+        await db.creatorProfile.updateMany({ where: { userId: account.id }, data: { isActive: false, isOnline: false } });
       }
       if (enquiryId) {
         const linked = await db.creatorEnquiry.updateMany({
