@@ -23,7 +23,7 @@ export function mountApiRoutes(app: Express, publishMessage: Parameters<typeof c
     response.set("Access-Control-Allow-Origin", "*");
     if (request.method === "OPTIONS") {
       response.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE");
-      response.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      response.set("Access-Control-Allow-Headers", "Content-Type");
       response.status(204).end();
       return;
     }

@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import type { RequestHandler } from "express";
 import { InputError, id, record, string } from "./enquiry-support.js";
 import { prisma } from "./prisma.js";
@@ -9,20 +8,6 @@ function positiveInteger(value: unknown, label: string) {
   }
   return value;
 }
-
-export const requirePricingAdmin: RequestHandler = (request, response, next) => {
-  const key = process.env.PRICING_ADMIN_KEY?.trim();
-  if (!key) {
-    response.status(503).json({ error: "Pricing admin access is unavailable." });
-    return;
-  }
-  const digest = (value: string) => createHash("sha256").update(value).digest();
-  if (!timingSafeEqual(digest(request.get("Authorization") ?? ""), digest(`Bearer ${key}`))) {
-    response.status(401).json({ error: "Enter a valid pricing admin key." });
-    return;
-  }
-  next();
-};
 
 const subscriptionFields = {
   id: true, name: true, coinAmount: true, pricePaise: true, isActive: true,
