@@ -197,6 +197,7 @@ function saveUser(creating: boolean): RequestHandler {
           where: { userId: account.id },
           create: { userId: account.id, isActive: true, ...(isOnline === undefined ? {} : { isOnline }) },
           update: { isActive: true, ...(isOnline === undefined ? {} : { isOnline }) },
+          select: { userId: true },
         });
       } else if (creatorEnabled === false && !creating) {
         await db.creatorProfile.updateMany({ where: { userId: account.id }, data: { isActive: false, isOnline: false } });

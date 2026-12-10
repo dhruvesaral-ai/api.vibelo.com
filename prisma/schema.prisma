@@ -145,6 +145,8 @@ model CreatorProfile {
   userId            String         @id @db.Uuid
   isActive          Boolean        @default(false)
   isOnline          Boolean        @default(false)
+  photoUrls         String[]       @default([])
+  voiceSampleUrl    String?
   upiId             String?
   bankAccountHolder String?
   bankAccountNumber String?

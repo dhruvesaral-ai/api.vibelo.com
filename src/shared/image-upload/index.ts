@@ -37,7 +37,7 @@ function imageFormat(bytes: Buffer) {
   throw new InvalidImageError("Choose a JPEG, PNG, or WebP image.");
 }
 
-function configuredProvider(): ImageUploadProvider {
+export function configuredProvider(): ImageUploadProvider {
   const name = process.env.IMAGE_UPLOAD_PROVIDER?.trim() || "imagekit";
   switch (name) {
     case "imagekit":

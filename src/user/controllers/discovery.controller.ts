@@ -1,5 +1,6 @@
 import type { RequestHandler } from "express";
 import { prisma } from "../../shared/prisma.js";
+import { CreatorEnquiryStatus, Prisma } from "../../generated/prisma/client.js";
 
 function ageInYears(birthDate: Date | null, today: Date) {
   if (!birthDate) return null;
@@ -10,28 +11,40 @@ function ageInYears(birthDate: Date | null, today: Date) {
 }
 
 export const listDiscoveryCreators: RequestHandler = async (_request, response) => {
-  const profiles = await prisma.creatorProfile.findMany({
+  const query = {
     where: {
       isActive: true,
       user: { id: { not: response.locals.userId }, onboardingCompletedAt: { not: null } },
     },
     select: {
       createdAt: true,
+      isOnline: true,
       user: {
         select: {
           id: true, displayName: true, dateOfBirth: true, avatarUrl: true,
           shortBio: true, languages: true, vibe: true,
+          creatorEnquiry: { select: { status: true } },
         },
       },
     },
-    orderBy: [{ createdAt: "desc" }, { userId: "desc" }],
+    orderBy: [{ isOnline: "desc" }, { createdAt: "desc" }, { userId: "desc" }],
     take: 100,
+  } satisfies Prisma.CreatorProfileFindManyArgs;
+  const profiles = await prisma.creatorProfile.findMany({
+    ...query, select: { ...query.select, photoUrls: true, voiceSampleUrl: true },
+  }).catch(async error => {
+    // Keep the directory available while the media migration is being rolled out.
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2022") throw error;
+    const existing = await prisma.creatorProfile.findMany(query);
+    return existing.map(profile => ({ ...profile, photoUrls: [] as string[], voiceSampleUrl: null }));
   });
   const today = new Date();
 
   response.json({
-    creators: profiles.map(({ user: { dateOfBirth, ...user }, createdAt }) => ({
+    creators: profiles.map(({ user: { dateOfBirth, creatorEnquiry, ...user }, createdAt, ...profile }) => ({
       ...user,
+      ...profile,
+      isVerified: creatorEnquiry?.status === CreatorEnquiryStatus.VERIFIED,
       age: ageInYears(dateOfBirth, today),
       creatorSince: createdAt,
     })),
