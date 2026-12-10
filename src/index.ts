@@ -12,7 +12,6 @@ const server = createServer(app);
 const { io, publishMessage } = attachChatSockets(server);
 
 app.disable("x-powered-by");
-app.use(express.json());
 app.get("/", (_request, response) => response.json({ service: "Vibelo API", docs: "/docs" }));
 app.get("/docs", (_request, response) => response.json({ apiGroups, chatSocketExample }));
 app.get("/health", getHealth);

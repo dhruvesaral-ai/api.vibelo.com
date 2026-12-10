@@ -69,8 +69,8 @@ New direct threads addressed to active creators open through the creator flow. E
 
 Run `npm run db:deploy` against the target database. Enquiry and admin endpoints
 are open and should be served only in a trusted environment while admin
-authentication is disabled. For a separately hosted React app, set
-`WEB_APP_ORIGIN` to its exact origin, including the scheme and any port.
+authentication is disabled. Public enquiry submissions allow cross-origin requests. For admin pages on a separately
+hosted React app, set `WEB_APP_ORIGIN` to its exact origin, including the scheme and any port.
 
 Admin routes and controllers live in `src/admin`. Mobile routes, controllers,
 and session middleware live in `src/user`. Controllers own their Prisma queries.
