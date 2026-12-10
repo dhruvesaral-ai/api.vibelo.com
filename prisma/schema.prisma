@@ -85,6 +85,7 @@ model User {
   secondConversations   Conversation[] @relation("ConversationSecond")
   messages              Message[]
   pushTokens            PushToken[]
+  coinPurchases         CoinPurchase[]
 }
 
 model PushToken {
@@ -166,6 +167,25 @@ model Subscription {
   isActive   Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+  purchases  CoinPurchase[]
+}
+
+model CoinPurchase {
+  id                String       @id @default(uuid()) @db.Uuid
+  userId            String       @db.Uuid
+  subscriptionId    String       @db.Uuid
+  bundleName        String
+  coinAmount        Int
+  amountPaise       Int
+  currency          String       @default("INR")
+  razorpayOrderId   String       @unique
+  razorpayPaymentId String?      @unique
+  createdAt         DateTime     @default(now())
+  creditedAt        DateTime?
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription      Subscription @relation(fields: [subscriptionId], references: [id])
+
+  @@index([userId, creditedAt])
 }
 
 model Plan {

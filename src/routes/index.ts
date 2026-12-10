@@ -5,6 +5,7 @@ import { createChatRoutes } from "../user/routes/chat.routes.js";
 import { creatorEnquiryRoutes } from "../user/routes/creator-enquiry.routes.js";
 import { voiceCallRoutes } from "../user/routes/voice-call.routes.js";
 import { pricingRoutes } from "../user/routes/pricing.routes.js";
+import { walletRoutes } from "../user/routes/wallet.routes.js";
 
 export function mountApiRoutes(app: Express, publishMessage: Parameters<typeof createChatRoutes>[0]): void {
   app.all("/api/creator-enquiries", (request, response, next) => {
@@ -31,6 +32,7 @@ export function mountApiRoutes(app: Express, publishMessage: Parameters<typeof c
   });
   app.use(json());
   app.use(pricingRoutes);
+  app.use("/api/wallet", walletRoutes);
   app.use("/api/voice-calls", voiceCallRoutes);
   app.use("/api/chats", createChatRoutes(publishMessage));
   app.use("/api/creator-enquiries", creatorEnquiryRoutes);

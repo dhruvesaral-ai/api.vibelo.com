@@ -34,6 +34,22 @@ Run `npm run db:deploy` to create the pricing catalog and load the starter INR r
 
 Chat is priced at ₹5 for 10 user-side messages per conversation. Voice and video rates are per connected minute. A photo pack's quantity counts successful sends. All API prices are integer paise. The catalog displays offers and rates. Checkout, entitlements, and call metering are separate features.
 
+## Razorpay Test Mode
+
+Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in the backend environment.
+The wallet endpoints require the coin purchase migration and an active coin bundle.
+Set automatic payment capture in the Razorpay test dashboard. The app submits the
+SDK signature to the backend, and **Check** can reconcile an unconfirmed order
+if the app closes or the payment is captured later. Test credits appear separately
+from spendable coins.
+
+Endpoints for signed-in users
+
+- `GET /api/wallet` reads test credits and unconfirmed orders.
+- `POST /api/wallet/orders` creates a test order from a bundle ID.
+- `POST /api/wallet/orders/:id/verify` checks the checkout signature and captured payment.
+- `POST /api/wallet/orders/:id/reconcile` checks an order directly with Razorpay.
+
 ## One-to-one voice calls
 
 Configure `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE` in the backend environment and apply the migrations. Voice endpoints require a bearer access token. The auth issuer should generate tokens with `randomBytes(32).toString("base64url")`, then save their SHA-256 hex hashes and expiration in `AuthSession.accessTokenHash` and `AuthSession.accessExpiresAt`. Revoked or expired sessions cannot use the endpoints.
