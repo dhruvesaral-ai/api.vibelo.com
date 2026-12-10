@@ -1,6 +1,7 @@
 import type { RequestHandler } from "express";
-import { CreatorEnquiryStatus, Gender, Prisma, UserRole } from "../../generated/prisma/client.js";
+import { CreatorEnquiryStatus, Gender, OnboardingStep, Prisma, UserRole } from "../../generated/prisma/client.js";
 import { prisma } from "../../shared/prisma.js";
+import { adultBirthDate } from "../../shared/onboarding.js";
 import { choice, enquiryFields, id, InputError, record, string } from "../../shared/enquiry-support.js";
 
 const pageSize = 30;
@@ -105,6 +106,10 @@ export const getUser: RequestHandler<{ id: string }> = async (request, response)
   });
 };
 
+const onboardingProgress = {
+  id: true, displayName: true, gender: true, dateOfBirth: true, languages: true, onboardingCompletedAt: true,
+} satisfies Prisma.UserSelect;
+
 function userFields(body: Record<string, unknown>, creating: boolean) {
   const data: Pick<Prisma.UserUncheckedCreateInput, "displayName" | "gender" | "dateOfBirth" | "vibe" | "avatarUrl" | "role" | "city" | "shortBio" | "languages"> = {};
   if (body.displayName !== undefined || creating) data.displayName = string(body.displayName, "a display name", 100);
@@ -163,9 +168,22 @@ function saveUser(creating: boolean): RequestHandler {
     if (enquiryId && creatorEnabled !== true) throw new InputError("Enable creator access to link an enquiry.");
 
     const user = await prisma.$transaction(async db => {
+      const now = new Date();
       const account = userId
-        ? await db.user.update({ where: { id: userId }, data: { ...data, updatedAt: new Date() }, select: { id: true } })
-        : await db.user.create({ data, select: { id: true } });
+        ? await db.user.update({ where: { id: userId }, data: { ...data, updatedAt: now }, select: onboardingProgress })
+        : await db.user.create({ data, select: onboardingProgress });
+
+      if (!account.onboardingCompletedAt && account.displayName?.trim() && account.gender &&
+          account.dateOfBirth && account.languages.some(language => language.trim())) {
+        const birthDate = account.dateOfBirth.toISOString().slice(0, 10);
+        if (birthDate >= "1900-01-01" && adultBirthDate(birthDate, now)) {
+          await db.user.update({
+            where: { id: account.id },
+            data: { onboardingStep: OnboardingStep.Complete, onboardingCompletedAt: now },
+            select: { id: true },
+          });
+        }
+      }
 
       if (googleSubject) {
         const existing = await db.authIdentity.findFirst({ where: { userId: account.id, provider: "GOOGLE" } });

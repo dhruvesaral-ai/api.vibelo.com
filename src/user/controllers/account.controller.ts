@@ -5,6 +5,7 @@ import { config } from "../../config.js";
 import { Prisma, Gender, OnboardingStep } from "../../generated/prisma/client.js";
 import { hashSessionToken, isSessionToken } from "../require-session.js";
 import { prisma } from "../../shared/prisma.js";
+import { adultBirthDate } from "../../shared/onboarding.js";
 
 const google = new OAuth2Client();
 const accessMs = 15 * 60_000;
@@ -169,12 +170,6 @@ function validBirthDate(value: unknown): value is string {
   const date = new Date(value);
   return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value &&
     value >= "1900-01-01" && +date < Date.now();
-}
-
-function adultBirthDate(value: string, now = new Date()): boolean {
-  const year = now.getUTCFullYear() - 18;
-  const monthDay = now.toISOString().slice(5, 10);
-  return value <= `${year}-${monthDay}`;
 }
 
 function profileLocation(value: unknown) {
