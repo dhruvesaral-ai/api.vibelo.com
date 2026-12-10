@@ -13,6 +13,16 @@ enum UserRole {
   admin
 }
 
+enum OnboardingStep {
+  Location
+  Gender
+  DateOfBirth
+  Name
+  ProfilePicture
+  Languages
+  Complete
+}
+
 enum Gender {
   WOMAN
   MAN
@@ -61,6 +71,7 @@ model User {
   languages             String[]       @default([])
   location              Json?
   vibe                  String?
+  onboardingStep        OnboardingStep @default(Location)
   onboardingCompletedAt DateTime?
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt

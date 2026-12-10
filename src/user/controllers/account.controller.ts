@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { RequestHandler } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { config } from "../../config.js";
-import { Prisma, Gender } from "../../generated/prisma/client.js";
+import { Prisma, Gender, OnboardingStep } from "../../generated/prisma/client.js";
 import { hashSessionToken, isSessionToken } from "../require-session.js";
 import { prisma } from "../../shared/prisma.js";
 
@@ -22,7 +22,7 @@ const creatorSummary = {
 const userProfile = {
   id: true, displayName: true, dateOfBirth: true, gender: true, avatarUrl: true, vibe: true,
   email: true, city: true, shortBio: true, languages: true, location: true,
-  onboardingCompletedAt: true, createdAt: true, creatorProfile: creatorSummary,
+  onboardingStep: true, onboardingCompletedAt: true, createdAt: true, creatorProfile: creatorSummary,
 } satisfies Prisma.UserSelect;
 
 type CreatorProfileRow = {
@@ -187,9 +187,11 @@ function profileLocation(value: unknown) {
   return { latitude, longitude, updatedAt: new Date().toISOString() };
 }
 
+class IncompleteOnboardingError extends Error {}
+
 export const updateMe: RequestHandler = async (request, response) => {
   const { displayName, dateOfBirth, gender, avatarUrl, vibe, completeOnboarding,
-    city, shortBio, languages, location } = request.body ?? {};
+    city, shortBio, languages, location, onboardingStep } = request.body ?? {};
   const name = typeof displayName === "string" ? displayName.trim() : "";
   const nextLocation = profileLocation(location);
   if ((displayName !== undefined && (!name || name.length > 80)) ||
@@ -204,8 +206,8 @@ export const updateMe: RequestHandler = async (request, response) => {
         languages.some(language => typeof language !== "string" || !language.trim() || language.trim().length > 40))) ||
       nextLocation === false ||
       (completeOnboarding !== undefined && typeof completeOnboarding !== "boolean") ||
-      (completeOnboarding && (!name || !dateOfBirth || !gender))) {
-    response.status(400).json({ error: "Invalid profile fields. Onboarding requires display name, date of birth, and gender." });
+      (onboardingStep !== undefined && !Object.values(OnboardingStep).includes(onboardingStep))) {
+    response.status(400).json({ error: "Invalid profile fields." });
     return;
   }
   if (dateOfBirth !== undefined && !adultBirthDate(dateOfBirth)) {
@@ -215,10 +217,7 @@ export const updateMe: RequestHandler = async (request, response) => {
 
   const userId: string = response.locals.userId;
   const user = await prisma.$transaction(async db => {
-    if (completeOnboarding) {
-      await db.user.updateMany({ where: { id: userId, onboardingCompletedAt: null }, data: { onboardingCompletedAt: new Date() } });
-    }
-    return db.user.update({
+    const updated = await db.user.update({
       where: { id: userId }, select: userProfile,
       data: {
         displayName: displayName === undefined ? undefined : name,
@@ -227,9 +226,27 @@ export const updateMe: RequestHandler = async (request, response) => {
         shortBio: typeof shortBio === "string" ? shortBio.trim() || null : shortBio,
         languages: languages === undefined ? undefined : [...new Set<string>(languages.map((language: string) => language.trim()))],
         location: nextLocation,
+        onboardingStep,
       },
     });
+    if (!completeOnboarding || updated.onboardingCompletedAt) return updated;
+    if (!updated.displayName?.trim() || !updated.gender || !updated.dateOfBirth ||
+        !adultBirthDate(updated.dateOfBirth.toISOString().slice(0, 10)) ||
+        (updated.onboardingStep === OnboardingStep.Complete && !updated.languages.length)) {
+      throw new IncompleteOnboardingError();
+    }
+    return db.user.update({
+      where: { id: userId }, select: userProfile,
+      data: { onboardingStep: OnboardingStep.Complete, onboardingCompletedAt: new Date() },
+    });
+  }).catch(error => {
+    if (error instanceof IncompleteOnboardingError) return null;
+    throw error;
   });
+  if (!user) {
+    response.status(400).json({ error: "Finish the required onboarding steps before continuing." });
+    return;
+  }
   response.json({ user: serializeOwnerUser(user) });
 };
 
