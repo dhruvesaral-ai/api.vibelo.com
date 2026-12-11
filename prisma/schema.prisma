@@ -59,6 +59,7 @@ enum PushPlatform {
 }
 
 model User {
+  coinBalance           Int            @default(0)
   role                  UserRole       @default(user)
   id                    String         @id @default(uuid()) @db.Uuid
   displayName           String?
@@ -231,6 +232,7 @@ model Conversation {
 }
 
 model Message {
+  chargedCoins   Int          @default(0)
   id             String       @id @default(uuid()) @db.Uuid
   conversationId String      @db.Uuid
   senderId       String       @db.Uuid

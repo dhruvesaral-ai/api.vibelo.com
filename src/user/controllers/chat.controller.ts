@@ -16,11 +16,12 @@ function page<T extends { id: string }>(rows: T[]) {
 export const getConversations: RequestHandler = async (request, response) => {
   const userId: string = response.locals.userId;
   const before = request.query.before;
+  const query = typeof request.query.q === "string" ? request.query.q.trim().slice(0, 100) : "";
   if (before !== undefined && (!validId(before) || !await findConversation(before, userId))) {
     response.status(400).json({ error: "Invalid conversation cursor." });
     return;
   }
-  const { items, nextCursor } = page(await listConversations(userId, before));
+  const { items, nextCursor } = page(await listConversations(userId, before, query));
   const conversations = items.map(({ firstUser, secondUser, messages, ...conversation }) => ({
     ...conversation,
     peer: firstUser.id === userId ? secondUser : firstUser,
@@ -65,7 +66,7 @@ export const getConversation: RequestHandler<{ id: string }> = async (request, r
     response.status(404).json({ error: "Conversation not found." });
     return;
   }
-  const access = await getChatAccess(conversation, userId);
+  const access = await getChatAccess(userId);
   response.json({
     conversation,
     ...access,
@@ -95,20 +96,27 @@ export const getMessages: RequestHandler<{ id: string }> = async (request, respo
 
 export function sendMessage(publishMessage: PublishMessage): RequestHandler<{ id: string }> {
   return async (request, response) => {
-    const { clientMessageId, text } = request.body ?? {};
+    const { clientMessageId, text, priceCoins } = request.body ?? {};
     const body = typeof text === "string" ? text.trim() : "";
     if (!validId(clientMessageId) || !body || body.length > 4000 || body.includes("\u0000")) {
       response.status(400).json({ error: "Provide a clientMessageId and text of 1 to 4000 characters." });
       return;
     }
 
-    const result = await saveMessage(request.params.id, response.locals.userId, clientMessageId, body);
+    if (typeof priceCoins !== "number" || !Number.isSafeInteger(priceCoins) || priceCoins < 1) {
+      response.status(400).json({ error: "Provide the current coin price for this message." });
+      return;
+    }
+    const result = await saveMessage(request.params.id, response.locals.userId, clientMessageId, body, priceCoins);
     if (result.error === "CONVERSATION_NOT_FOUND") {
       response.status(404).json({ error: "Conversation not found." });
       return;
     }
-    if (result.error === "CHAT_PASS_REQUIRED") {
-      response.status(402).json({ error: "An active chat pass is required.", code: result.error });
+    if (result.error === "INSUFFICIENT_COINS" || result.error === "CHAT_PRICE_CHANGED" || result.error === "CHAT_PRICE_UNAVAILABLE") {
+      const error = result.error === "INSUFFICIENT_COINS" ? "You need more coins to send this message."
+        : result.error === "CHAT_PRICE_CHANGED" ? "The message price changed. Check the new price and try again."
+        : "Chat pricing is currently unavailable.";
+      response.status(result.error === "INSUFFICIENT_COINS" ? 402 : 409).json({ error, code: result.error });
       return;
     }
     if (result.message.text !== body) {
@@ -123,7 +131,7 @@ export function sendMessage(publishMessage: PublishMessage): RequestHandler<{ id
         console.error("Chat push failed", error instanceof Error ? error.name : "");
       });
     }
-    const access = await getChatAccess(result.conversation, response.locals.userId);
+    const access = await getChatAccess(response.locals.userId);
     response.status(result.created ? 201 : 200).json({ message: result.message, access });
   };
 }
@@ -172,9 +180,17 @@ function visibleTo(userId: string) {
   return { OR: [{ firstUserId: userId }, { secondUserId: userId }] };
 }
 
-function listConversations(userId: string, before?: string) {
+function listConversations(userId: string, before: string | undefined, query: string) {
+  const name = { contains: query, mode: "insensitive" as const };
   return prisma.conversation.findMany({
-    where: visibleTo(userId),
+    where: {
+      ...visibleTo(userId),
+      ...(query && { AND: [{ OR: [
+        { firstUserId: userId, secondUser: { displayName: name } },
+        { secondUserId: userId, firstUser: { displayName: name } },
+        { messages: { some: { text: name } } },
+      ] }] }),
+    },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     cursor: before ? { id: before } : undefined,
     skip: before ? 1 : undefined,
@@ -247,74 +263,33 @@ function listMessages(conversationId: string, before?: string, after?: string) {
   });
 }
 
-async function getChatPassSummary(
-  conversationId: string,
-  now = new Date(),
-  database: Prisma.TransactionClient = prisma,
-) {
-  const passes = await database.chatPass.findMany({
-    where: {
-      conversationId,
-      startsAt: { lte: now },
-      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, messageLimit: true, messagesUsed: true, expiresAt: true },
-  });
-  let messageLimit = 0;
-  let remainingMessages = 0;
-  for (const pass of passes) {
-    messageLimit += pass.messageLimit;
-    remainingMessages += Math.max(0, pass.messageLimit - pass.messagesUsed);
-  }
-  const latestExpiry = passes.reduce<Date | null>(
-    (latest, pass) => (pass.expiresAt && (!latest || pass.expiresAt > latest) ? pass.expiresAt : latest),
-    null,
-  );
-  return {
-    passes,
-    hasAnyPass: passes.length > 0,
-    messageLimit,
-    remainingMessages,
-    expiresAt: latestExpiry,
-  };
-}
-
-const freeMessageLimit = 2;
-
 type ChatConversation = { id: string; kind: ConversationKind; firstUserId: string };
 
-async function loadChatAccess(conversation: ChatConversation, senderId: string, database: Prisma.TransactionClient) {
-  const sent = await database.message.count({ where: { conversationId: conversation.id, senderId }, take: freeMessageLimit });
-  const freeMessagesRemaining = freeMessageLimit - sent;
-  const summary = await getChatPassSummary(conversation.id, new Date(), database);
-  // A creator replying in their own thread does not use the buyer's quota.
-  const usesPackMessages = conversation.kind === "DIRECT" || senderId === conversation.firstUserId;
-  const nextPass = summary.passes.find(pass => pass.messagesUsed < pass.messageLimit);
+async function chatPrice(database: Prisma.TransactionClient) {
+  return (await database.plan.findFirst({
+    where: { isActive: true }, select: { chatCoinsPerMessage: true },
+  }))?.chatCoinsPerMessage ?? null;
+}
+
+async function getChatAccess(userId: string) {
+  const [priceCoins, account] = await Promise.all([
+    chatPrice(prisma),
+    prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { coinBalance: true } }),
+  ]);
   return {
-    access: {
-      canSend: freeMessagesRemaining > 0 || (usesPackMessages ? Boolean(nextPass) : summary.hasAnyPass),
-      freeMessagesRemaining,
-      remainingMessages: summary.remainingMessages,
-      messageLimit: summary.messageLimit,
-      passExpiresAt: summary.expiresAt,
-    },
-    passToDebit: freeMessagesRemaining === 0 && usesPackMessages ? nextPass : undefined,
+    canSend: priceCoins !== null && account.coinBalance >= priceCoins,
+    priceCoins,
+    balance: account.coinBalance,
   };
 }
 
-async function getChatAccess(conversation: ChatConversation, senderId: string) {
-  const { access } = await loadChatAccess(conversation, senderId, prisma);
-  return access;
-}
-
-async function saveMessage(conversationId: string, senderId: string, clientMessageId: string, text: string) {
+async function saveMessage(conversationId: string, senderId: string, clientMessageId: string, text: string, priceCoins: number) {
   const key = { conversationId, senderId, clientMessageId };
   const where = { conversationId_senderId_clientMessageId: key };
 
   try {
     return await prisma.$transaction(async transaction => {
-      // Serialize sends in this conversation before checking the free allowance.
+      // Serialize sends in this conversation before checking the message ID and debiting the wallet.
       const [conversation] = await transaction.$queryRaw<(ChatConversation & { secondUserId: string })[]>`
         SELECT "id", "kind"::text AS "kind", "firstUserId", "secondUserId" FROM "Conversation"
         WHERE "id" = ${conversationId}::uuid
@@ -326,24 +301,21 @@ async function saveMessage(conversationId: string, senderId: string, clientMessa
       const existing = await transaction.message.findUnique({ where });
       if (existing) return { message: existing, created: false, conversation } as const;
 
-      const { access, passToDebit } = await loadChatAccess(conversation, senderId, transaction);
-      if (!access.canSend) {
-        return { error: "CHAT_PASS_REQUIRED" } as const;
-      }
-      if (passToDebit) {
-        const updated = await transaction.chatPass.updateMany({
-          where: { id: passToDebit.id, messagesUsed: { lt: passToDebit.messageLimit } },
-          data: { messagesUsed: { increment: 1 } },
-        });
-        if (!updated.count) return { error: "CHAT_PASS_REQUIRED" } as const;
-      }
+      const currentPrice = await chatPrice(transaction);
+      if (currentPrice === null) return { error: "CHAT_PRICE_UNAVAILABLE" } as const;
+      if (currentPrice !== priceCoins) return { error: "CHAT_PRICE_CHANGED" } as const;
+      const debit = await transaction.user.updateMany({
+        where: { id: senderId, coinBalance: { gte: currentPrice } },
+        data: { coinBalance: { decrement: currentPrice } },
+      });
+      if (!debit.count) return { error: "INSUFFICIENT_COINS" } as const;
 
       const { lastSequence } = await transaction.conversation.update({
         where: { id: conversationId },
         data: { lastSequence: { increment: 1 } },
         select: { lastSequence: true },
       });
-      const message = await transaction.message.create({ data: { ...key, text, sequence: lastSequence } });
+      const message = await transaction.message.create({ data: { ...key, text, chargedCoins: currentPrice, sequence: lastSequence } });
       return {
         message,
         conversation,

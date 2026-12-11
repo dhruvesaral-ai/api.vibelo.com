@@ -43,7 +43,8 @@ walletRoutes.use(requireSession);
 walletRoutes.get("/", async (_request, response) => {
   const userId: string = response.locals.userId;
   const credited = { userId, creditedAt: { not: null } };
-  const [coins, purchases, pending] = await Promise.all([
+  const [account, coins, purchases, pending, chatDebits] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { coinBalance: true } }),
     prisma.coinPurchase.aggregate({ where: credited, _sum: { coinAmount: true } }),
     prisma.coinPurchase.findMany({
       where: credited, orderBy: { creditedAt: "desc" }, take: 100,
@@ -53,8 +54,13 @@ walletRoutes.get("/", async (_request, response) => {
       where: { userId, creditedAt: null }, orderBy: { createdAt: "desc" }, take: 10,
       select: openPurchaseFields,
     }),
+    prisma.message.findMany({
+      where: { senderId: userId, chargedCoins: { gt: 0 } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
+      select: { id: true, chargedCoins: true, createdAt: true },
+    }),
   ]);
-  response.json({ testBalance: coins._sum.coinAmount ?? 0, purchases, pending, testCheckoutEnabled: Boolean(razorpayTestCredentials()) });
+  response.json({ balance: account.coinBalance, testBalance: coins._sum.coinAmount ?? 0, purchases, pending, chatDebits, testCheckoutEnabled: Boolean(razorpayTestCredentials()) });
 });
 
 walletRoutes.post("/orders", async (request, response) => {
