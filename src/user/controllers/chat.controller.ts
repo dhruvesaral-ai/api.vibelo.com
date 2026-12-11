@@ -22,11 +22,20 @@ export const getConversations: RequestHandler = async (request, response) => {
     return;
   }
   const { items, nextCursor } = page(await listConversations(userId, before, query));
-  const conversations = items.map(({ firstUser, secondUser, messages, ...conversation }) => ({
-    ...conversation,
-    peer: firstUser.id === userId ? secondUser : firstUser,
-    lastMessage: messages[0] ?? null,
-  }));
+  const conversations = items.map(({ firstUser, secondUser, messages, ...conversation }) => {
+    const { creatorProfile, creatorEnquiry, ...peer } = firstUser.id === userId ? secondUser : firstUser;
+    const isCreator = creatorProfile?.isActive === true;
+    return {
+      ...conversation,
+      peer: {
+        ...peer,
+        isCreator,
+        isOnline: isCreator ? creatorProfile.isOnline : null,
+        isVerified: isCreator && creatorEnquiry?.status === "VERIFIED",
+      },
+      lastMessage: messages[0] ?? null,
+    };
+  });
   response.json({ conversations, nextCursor });
 };
 
@@ -169,7 +178,13 @@ async function notifyChatRecipient(
   });
 }
 
-const person = { select: { id: true, displayName: true, avatarUrl: true } } as const;
+const person = {
+  select: {
+    id: true, displayName: true, avatarUrl: true,
+    creatorProfile: { select: { isActive: true, isOnline: true } },
+    creatorEnquiry: { select: { status: true } },
+  },
+} as const;
 const conversationDetails = {
   firstUser: person,
   secondUser: person,

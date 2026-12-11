@@ -1,6 +1,7 @@
 import type { RequestHandler } from "express";
 import { prisma } from "../../shared/prisma.js";
 import { CreatorEnquiryStatus, Prisma } from "../../generated/prisma/client.js";
+import { id, operationErrors } from "../../shared/enquiry-support.js";
 
 function ageInYears(birthDate: Date | null, today: Date) {
   if (!birthDate) return null;
@@ -10,11 +11,21 @@ function ageInYears(birthDate: Date | null, today: Date) {
   return today.getUTCFullYear() - birthDate.getUTCFullYear() - (birthdayPassed ? 0 : 1);
 }
 
-export const listDiscoveryCreators: RequestHandler = async (_request, response) => {
+export const listDiscoveryCreators: RequestHandler = async (request, response) => {
+  const requested = request.query.creatorId;
+  let requestedId: string | undefined;
+  if (requested !== undefined) {
+    try {
+      requestedId = id(requested);
+    } catch (error) {
+      operationErrors(error, request, response, () => {});
+      return;
+    }
+  }
   const query = {
     where: {
       isActive: true,
-      user: { id: { not: response.locals.userId }, onboardingCompletedAt: { not: null } },
+      user: { id: { not: response.locals.userId, equals: requestedId }, onboardingCompletedAt: { not: null } },
     },
     select: {
       createdAt: true,
