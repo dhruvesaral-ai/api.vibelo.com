@@ -1,13 +1,14 @@
 import { prisma } from "../../shared/prisma.js";
 import type { RequestHandler } from "express";
 import agora from "agora-token";
+import type { NotifyVoiceInvite } from "../../realtime/chat.js";
 import { config } from "../../config.js";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const agoraCredential = /^[0-9a-f]{32}$/i;
 const tokenLifetimeSeconds = 120;
 
-export const startVoiceCall: RequestHandler = async (request, response) => {
+export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite): RequestHandler => async (request, response) => {
   const { appId, appCertificate } = config.agora;
   if (!appId || !appCertificate || !agoraCredential.test(appId) || !agoraCredential.test(appCertificate)) {
     response.status(503).json({ error: "Voice calls are unavailable." });
@@ -26,6 +27,9 @@ export const startVoiceCall: RequestHandler = async (request, response) => {
     response.status(404).json({ error: "Active creator not found." });
     return;
   }
+  void notifyVoiceInvite(call.calleeId).catch(error => {
+    console.error("Voice invite delivery failed", error instanceof Error ? error.name : "");
+  });
   response.status(201).json({ call });
 };
 

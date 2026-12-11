@@ -9,14 +9,14 @@ import { mountApiRoutes } from "./routes/index.js";
 
 const app = express();
 const server = createServer(app);
-const { io, publishMessage } = attachChatSockets(server);
+const { io, publishMessage, notifyVoiceInvite } = attachChatSockets(server);
 
 app.disable("x-powered-by");
 app.get("/", (_request, response) => response.json({ service: "Vibelo API", docs: "/docs" }));
 app.get("/docs", (_request, response) => response.json({ apiGroups, chatSocketExample }));
 app.get("/health", getHealth);
 app.get("/ready", getReadiness);
-mountApiRoutes(app, publishMessage);
+mountApiRoutes(app, publishMessage, notifyVoiceInvite);
 
 server.listen(config.port, () => {
   console.log(`API listening on http://localhost:${config.port}`);

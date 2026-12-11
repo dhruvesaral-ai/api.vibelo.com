@@ -6,6 +6,8 @@ import { prisma } from "../shared/prisma.js";
 
 export type PublishMessage = (userIds: readonly string[], message: Message) => Promise<void>;
 
+export type NotifyVoiceInvite = (calleeId: string) => Promise<void>;
+
 export function attachChatSockets(server: HttpServer) {
   const io = new Server(server);
   io.use(async (socket, next) => {
@@ -30,7 +32,7 @@ export function attachChatSockets(server: HttpServer) {
     socket.once("disconnect", () => clearTimeout(timer));
   });
 
-  const publishMessage: PublishMessage = async (userIds, message) => {
+  async function sessionRooms(userIds: readonly string[]) {
     const sessions = await prisma.authSession.findMany({
       where: {
         ...activeAccessSessionFilter(),
@@ -39,9 +41,18 @@ export function attachChatSockets(server: HttpServer) {
       },
       select: { accessTokenHash: true },
     });
-    const rooms = sessions.map(session => `session:${session.accessTokenHash}`);
+    return sessions.map(session => `session:${session.accessTokenHash}`);
+  }
+
+  const publishMessage: PublishMessage = async (userIds, message) => {
+    const rooms = await sessionRooms(userIds);
     if (rooms.length) io.to(rooms).emit("chat:message", message);
   };
 
-  return { io, publishMessage };
+  const notifyVoiceInvite: NotifyVoiceInvite = async calleeId => {
+    const rooms = await sessionRooms([calleeId]);
+    if (rooms.length) io.to(rooms).emit("voice:invite");
+  };
+
+  return { io, publishMessage, notifyVoiceInvite };
 }

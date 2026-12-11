@@ -67,7 +67,7 @@ Configure `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE` in the backend environment 
 | `POST /api/voice-calls/:id/token` | Issue an Agora token for a participant in an accepted call. Renew through the same endpoint before the SDK token expires. |
 | `POST /api/voice-calls/:id/end` | Cancel as the caller or end an accepted call as either participant. Clients leave the Agora channel when the call closes. |
 
-The mobile SDK joins with the returned App ID, channel, numeric UID, and token, with camera and video disabled. Calls are capped at one hour after acceptance. Ending the call blocks new tokens immediately. Previously issued tokens can remain valid for up to two minutes, so clients should leave promptly when the call state changes. The certificate stays on the server. Agora connection events, billing, push notifications, and mobile session issuance are pending.
+The mobile SDK joins with the returned App ID, channel, numeric UID, and token, with camera and video disabled. Calls are capped at one hour after acceptance. Ending the call blocks new tokens immediately. Previously issued tokens can remain valid for up to two minutes, so clients should leave promptly when the call state changes. The certificate stays on the server. The backend emits `voice:invite` to the callee’s authenticated sockets. The app uses this event to check incoming calls in the foreground. Background incoming-call notifications and server-side billing are pending.
 
 ## One-to-one text chat
 

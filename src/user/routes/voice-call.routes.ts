@@ -9,20 +9,24 @@ import {
 } from "../controllers/voice-call.controller.js";
 import { requireSession } from "../require-session.js";
 
-export const voiceCallRoutes = Router();
+import type { NotifyVoiceInvite } from "../../realtime/chat.js";
 
-voiceCallRoutes.use(requireSession);
-voiceCallRoutes.post("/", startVoiceCall);
-voiceCallRoutes.get("/incoming", getIncomingVoiceCalls);
-voiceCallRoutes.get("/:id", validateVoiceCallId, getVoiceCall);
-voiceCallRoutes.post("/:id/accept", validateVoiceCallId, handleVoiceCallAction("accept"));
-voiceCallRoutes.post("/:id/decline", validateVoiceCallId, handleVoiceCallAction("decline"));
-voiceCallRoutes.post("/:id/end", validateVoiceCallId, handleVoiceCallAction("end"));
-voiceCallRoutes.post("/:id/token", validateVoiceCallId, issueVoiceCallToken);
+export function createVoiceCallRoutes(notifyVoiceInvite: NotifyVoiceInvite) {
+  const router = Router();
 
-const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
-  console.error("Voice call request failed", error instanceof Error ? error.name : "");
-  response.status(503).json({ error: "Voice calls are temporarily unavailable." });
-};
+  router.use(requireSession);
+  router.post("/", startVoiceCall(notifyVoiceInvite));
+  router.get("/incoming", getIncomingVoiceCalls);
+  router.get("/:id", validateVoiceCallId, getVoiceCall);
+  router.post("/:id/accept", validateVoiceCallId, handleVoiceCallAction("accept"));
+  router.post("/:id/decline", validateVoiceCallId, handleVoiceCallAction("decline"));
+  router.post("/:id/end", validateVoiceCallId, handleVoiceCallAction("end"));
+  router.post("/:id/token", validateVoiceCallId, issueVoiceCallToken);
 
-voiceCallRoutes.use(handleError);
+  const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
+    console.error("Voice call request failed", error instanceof Error ? error.name : "");
+    response.status(503).json({ error: "Voice calls are temporarily unavailable." });
+  };
+  router.use(handleError);
+  return router;
+}
