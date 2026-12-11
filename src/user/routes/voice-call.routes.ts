@@ -1,5 +1,6 @@
 import { Router, type ErrorRequestHandler } from "express";
 import {
+  getCallHistory,
   getIncomingVoiceCalls,
   getVoiceCall,
   handleVoiceCallAction,
@@ -18,6 +19,7 @@ export function createVoiceCallRoutes(notifyVoiceInvite: NotifyVoiceInvite) {
   router.post("/", startVoiceCall(notifyVoiceInvite));
   router.post("/video", startVoiceCall(notifyVoiceInvite, "VIDEO"));
   router.get("/incoming", getIncomingVoiceCalls);
+  router.get("/history", getCallHistory);
   router.get("/:id", validateVoiceCallId, getVoiceCall);
   router.post("/:id/accept", validateVoiceCallId, handleVoiceCallAction("accept"));
   router.post("/:id/decline", validateVoiceCallId, handleVoiceCallAction("decline"));
