@@ -16,6 +16,7 @@ export function createVoiceCallRoutes(notifyVoiceInvite: NotifyVoiceInvite) {
 
   router.use(requireSession);
   router.post("/", startVoiceCall(notifyVoiceInvite));
+  router.post("/video", startVoiceCall(notifyVoiceInvite, "VIDEO"));
   router.get("/incoming", getIncomingVoiceCalls);
   router.get("/:id", validateVoiceCallId, getVoiceCall);
   router.post("/:id/accept", validateVoiceCallId, handleVoiceCallAction("accept"));
@@ -25,7 +26,7 @@ export function createVoiceCallRoutes(notifyVoiceInvite: NotifyVoiceInvite) {
 
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
     console.error("Voice call request failed", error instanceof Error ? error.name : "");
-    response.status(503).json({ error: "Voice calls are temporarily unavailable." });
+    response.status(503).json({ error: "Calling is temporarily unavailable." });
   };
   router.use(handleError);
   return router;

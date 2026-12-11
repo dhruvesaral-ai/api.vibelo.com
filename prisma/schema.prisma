@@ -128,11 +128,17 @@ model AuthSession {
   @@index([expiresAt])
 }
 
+enum CallMedia {
+  VOICE
+  VIDEO
+}
+
 model VoiceCall {
   id         String          @id @default(uuid()) @db.Uuid
   callerId   String          @db.Uuid
   calleeId   String          @db.Uuid
   status     VoiceCallStatus @default(RINGING)
+  media      CallMedia       @default(VOICE)
   expiresAt  DateTime
   createdAt  DateTime        @default(now())
   acceptedAt DateTime?

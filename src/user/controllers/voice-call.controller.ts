@@ -4,15 +4,16 @@ import agora from "agora-token";
 import type { NotifyVoiceInvite } from "../../realtime/chat.js";
 import { config } from "../../config.js";
 import { sendPushToUser } from "../../shared/push.js";
+import type { CallMedia } from "../../generated/prisma/client.js";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const agoraCredential = /^[0-9a-f]{32}$/i;
 const tokenLifetimeSeconds = 120;
 
-export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite): RequestHandler => async (request, response) => {
+export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite, media: CallMedia = "VOICE"): RequestHandler => async (request, response) => {
   const { appId, appCertificate } = config.agora;
   if (!appId || !appCertificate || !agoraCredential.test(appId) || !agoraCredential.test(appCertificate)) {
-    response.status(503).json({ error: "Voice calls are unavailable." });
+    response.status(503).json({ error: "Calling is unavailable." });
     return;
   }
 
@@ -23,7 +24,7 @@ export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite): RequestHan
     return;
   }
 
-  const call = await createVoiceCall(callerId, calleeId);
+  const call = await createVoiceCall(callerId, calleeId, media);
   if (!call) {
     response.status(404).json({ error: "Active creator not found." });
     return;
@@ -32,9 +33,9 @@ export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite): RequestHan
     console.error("Voice invite delivery failed", error instanceof Error ? error.name : "");
   });
   void sendPushToUser(call.calleeId, {
-    title: "Incoming voice call",
+    title: media === "VIDEO" ? "Incoming video call" : "Incoming voice call",
     body: "Tap to open Vibelo and answer.",
-    data: { type: "voice_invite", callId: call.id },
+    data: { type: media === "VIDEO" ? "video_invite" : "voice_invite", callId: call.id },
     channelId: "incoming_voice_calls",
     androidDefaultSound: true,
     expiresAt: call.expiresAt,
@@ -45,7 +46,9 @@ export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite): RequestHan
 };
 
 export const getIncomingVoiceCalls: RequestHandler = async (_request, response) => {
-  response.json({ calls: await listIncomingVoiceCalls(response.locals.userId) });
+  response.json({
+    calls: await listIncomingVoiceCalls(response.locals.userId, _request.query.includeVideo === "true"),
+  });
 };
 
 export const validateVoiceCallId: RequestHandler<{ id: string }> = (request, response, next) => {
@@ -94,17 +97,17 @@ export const issueVoiceCallToken: RequestHandler<{ id: string }> = async (reques
 
   const seconds = Math.min(tokenLifetimeSeconds, Math.floor((+call.expiresAt - Date.now()) / 1000));
   if (call.status !== "ACCEPTED" || seconds < 1) {
-    response.status(409).json({ error: "The voice call is inactive." });
+    response.status(409).json({ error: "The call is inactive." });
     return;
   }
 
   const { appId, appCertificate } = config.agora;
   if (!appId || !appCertificate || !agoraCredential.test(appId) || !agoraCredential.test(appCertificate)) {
-    response.status(503).json({ error: "Voice calls are unavailable." });
+    response.status(503).json({ error: "Calling is unavailable." });
     return;
   }
 
-  const channel = `voice-${call.id}`;
+  const channel = `${call.media === "VIDEO" ? "video" : "voice"}-${call.id}`;
   const uid = call.callerId === userId ? 1 : 2;
   const token = agora.RtcTokenBuilder.buildTokenWithUid(
     appId, appCertificate, channel, uid, agora.RtcRole.PUBLISHER, seconds, seconds,
@@ -117,7 +120,7 @@ export const issueVoiceCallToken: RequestHandler<{ id: string }> = async (reques
 const ringingMs = 60_000;
 const maxCallMs = 60 * 60_000;
 
-function createVoiceCall(callerId: string, calleeId: string) {
+function createVoiceCall(callerId: string, calleeId: string, media: CallMedia) {
   return prisma.$transaction(async transaction => {
     const creator = await transaction.creatorProfile.findUnique({
       where: { userId: calleeId, isActive: true },
@@ -126,14 +129,19 @@ function createVoiceCall(callerId: string, calleeId: string) {
     if (!creator) return null;
 
     return transaction.voiceCall.create({
-      data: { callerId, calleeId, expiresAt: new Date(Date.now() + ringingMs) },
+      data: { callerId, calleeId, media, expiresAt: new Date(Date.now() + ringingMs) },
     });
   });
 }
 
-function listIncomingVoiceCalls(calleeId: string) {
+function listIncomingVoiceCalls(calleeId: string, includeVideo: boolean) {
   return prisma.voiceCall.findMany({
-    where: { calleeId, status: "RINGING", expiresAt: { gt: new Date() } },
+    where: {
+      calleeId,
+      media: includeVideo ? undefined : "VOICE",
+      status: "RINGING",
+      expiresAt: { gt: new Date() },
+    },
     orderBy: { createdAt: "desc" },
     take: 20,
     include: { caller: { select: { displayName: true, avatarUrl: true } } },

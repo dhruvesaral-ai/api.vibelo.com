@@ -1,0 +1,3 @@
+CREATE TYPE "CallMedia" AS ENUM ('VOICE', 'VIDEO');
+
+ALTER TABLE "VoiceCall" ADD COLUMN "media" "CallMedia" NOT NULL DEFAULT 'VOICE';
