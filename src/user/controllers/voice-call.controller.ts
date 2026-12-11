@@ -3,6 +3,7 @@ import type { RequestHandler } from "express";
 import agora from "agora-token";
 import type { NotifyVoiceInvite } from "../../realtime/chat.js";
 import { config } from "../../config.js";
+import { sendPushToUser } from "../../shared/push.js";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const agoraCredential = /^[0-9a-f]{32}$/i;
@@ -29,6 +30,16 @@ export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite): RequestHan
   }
   void notifyVoiceInvite(call.calleeId).catch(error => {
     console.error("Voice invite delivery failed", error instanceof Error ? error.name : "");
+  });
+  void sendPushToUser(call.calleeId, {
+    title: "Incoming voice call",
+    body: "Tap to open Vibelo and answer.",
+    data: { type: "voice_invite", callId: call.id },
+    channelId: "incoming_voice_calls",
+    androidDefaultSound: true,
+    expiresAt: call.expiresAt,
+  }).catch(error => {
+    console.error("Voice invite push failed", error instanceof Error ? error.name : "");
   });
   response.status(201).json({ call });
 };

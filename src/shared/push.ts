@@ -34,6 +34,8 @@ export type PushPayload = {
   data: Record<string, string>;
   channelId?: string;
   collapseKey?: string;
+  expiresAt?: Date;
+  androidDefaultSound?: boolean;
 };
 
 export async function sendPushToUser(userId: string, payload: PushPayload): Promise<void> {
@@ -47,6 +49,14 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
   if (!devices.length) return;
 
   const channelId = payload.channelId ?? "messages";
+  const ttl = payload.expiresAt ? +payload.expiresAt - Date.now() : undefined;
+  if (ttl !== undefined && ttl <= 0) return;
+
+  const apnsHeaders: Record<string, string> = {};
+  if (payload.collapseKey) apnsHeaders["apns-collapse-id"] = payload.collapseKey;
+  if (payload.expiresAt) {
+    apnsHeaders["apns-expiration"] = String(Math.floor(+payload.expiresAt / 1000));
+  }
   const result = await getMessaging(app).sendEachForMulticast({
     tokens: devices.map(device => device.token),
     notification: {
@@ -56,14 +66,16 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
     data: payload.data,
     android: {
       priority: "high",
+      ttl,
       collapseKey: payload.collapseKey,
       notification: {
         channelId,
         tag: payload.collapseKey,
+        defaultSound: payload.androidDefaultSound,
       },
     },
     apns: {
-      headers: payload.collapseKey ? { "apns-collapse-id": payload.collapseKey } : undefined,
+      headers: apnsHeaders,
       payload: {
         aps: {
           sound: "default",
