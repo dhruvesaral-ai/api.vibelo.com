@@ -22,7 +22,7 @@ export type ImageUploadProvider = {
   upload(image: ImageUpload & { mimeType: string; fileName: string }): Promise<UploadedImage>;
 };
 
-function imageFormat(bytes: Buffer) {
+export function imageFormat(bytes: Buffer) {
   if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
     return { mimeType: "image/jpeg", extension: "jpg" };
   }

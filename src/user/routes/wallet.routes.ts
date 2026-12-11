@@ -64,7 +64,7 @@ walletRoutes.get("/", async (_request, response) => {
     prisma.message.findMany({
       where: { senderId: userId, chargedCoins: { gt: 0 } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
-      select: { id: true, chargedCoins: true, createdAt: true },
+      select: { id: true, chargedCoins: true, createdAt: true, hasPhoto: true },
     }),
   ]);
   response.json({ balance: account.coinBalance, purchases, pending, chatDebits, checkoutEnabled: Boolean(razorpayCredentials()) });

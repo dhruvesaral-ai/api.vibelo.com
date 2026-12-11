@@ -232,6 +232,8 @@ model Conversation {
 }
 
 model Message {
+  hasPhoto       Boolean      @default(false)
+  photo          MessagePhoto?
   chargedCoins   Int          @default(0)
   id             String       @id @default(uuid()) @db.Uuid
   conversationId String      @db.Uuid
@@ -246,6 +248,13 @@ model Message {
   @@unique([conversationId, senderId, clientMessageId])
   @@unique([conversationId, sequence])
   @@index([senderId])
+}
+
+model MessagePhoto {
+  messageId String  @id @db.Uuid
+  bytes     Bytes
+  mimeType  String
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
 }
 
 model ChatPass {

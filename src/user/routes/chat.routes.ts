@@ -4,6 +4,7 @@ import {
   getConversation,
   getConversations,
   getMessages,
+  getMessagePhoto,
   sendMessage,
   validateConversationId,
 } from "../controllers/chat.controller.js";
@@ -19,6 +20,9 @@ export function createChatRoutes(publishMessage: PublishMessage) {
   router.get("/:id", validateConversationId, getConversation);
   router.get("/:id/messages", validateConversationId, getMessages);
   router.post("/:id/messages", validateConversationId, sendMessage(publishMessage));
+
+  router.post("/:id/photos", validateConversationId, sendMessage(publishMessage, true));
+  router.get("/:id/messages/:messageId/photo", validateConversationId, getMessagePhoto);
 
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
     console.error("Chat request failed", error instanceof Error ? error.name : "");

@@ -1,3 +1,5 @@
+import { imageFormat, InvalidImageError } from "../../shared/image-upload/index.js";
+import { readMediaFile } from "./profile-avatar.controller.js";
 import { Prisma, type ConversationKind } from "../../generated/prisma/client.js";
 import { prisma } from "../../shared/prisma.js";
 import type { RequestHandler } from "express";
@@ -103,10 +105,27 @@ export const getMessages: RequestHandler<{ id: string }> = async (request, respo
   response.json({ messages: items, nextCursor });
 };
 
-export function sendMessage(publishMessage: PublishMessage): RequestHandler<{ id: string }> {
+export const getMessagePhoto: RequestHandler<{ id: string; messageId: string }> = async (request, response) => {
+  const { id, messageId } = request.params;
+  const photo = validId(messageId) && await prisma.messagePhoto.findUnique({
+    where: { messageId, message: { conversationId: id, conversation: visibleTo(response.locals.userId) } },
+  });
+  if (!photo) {
+    response.status(404).end();
+    return;
+  }
+  response.set("Cache-Control", "private, no-store");
+  response.set("X-Content-Type-Options", "nosniff");
+  response.type(photo.mimeType).send(Buffer.from(photo.bytes));
+};
+
+type Photo = { bytes: Uint8Array<ArrayBuffer>; mimeType: string };
+
+export function sendMessage(publishMessage: PublishMessage, isPhoto = false): RequestHandler<{ id: string }> {
   return async (request, response) => {
-    const { clientMessageId, text, priceCoins } = request.body ?? {};
-    const body = typeof text === "string" ? text.trim() : "";
+    const { clientMessageId, text, priceCoins: quote } = isPhoto ? request.query : request.body ?? {};
+    const priceCoins = isPhoto && typeof quote === "string" && /^\d+$/.test(quote) ? Number(quote) : quote;
+    const body = isPhoto ? "Sent a photo" : typeof text === "string" ? text.trim() : "";
     if (!validId(clientMessageId) || !body || body.length > 4000 || body.includes("\u0000")) {
       response.status(400).json({ error: "Provide a clientMessageId and text of 1 to 4000 characters." });
       return;
@@ -116,7 +135,22 @@ export function sendMessage(publishMessage: PublishMessage): RequestHandler<{ id
       response.status(400).json({ error: "Provide the current coin price for this message." });
       return;
     }
-    const result = await saveMessage(request.params.id, response.locals.userId, clientMessageId, body, priceCoins);
+    let photo: Photo | undefined;
+    if (isPhoto) {
+      if (!await findConversation(request.params.id, response.locals.userId)) {
+        response.status(404).json({ error: "Conversation not found." });
+        return;
+      }
+      try {
+        const bytes = await readMediaFile(request);
+        photo = { bytes: Uint8Array.from(bytes), mimeType: imageFormat(bytes).mimeType };
+      } catch (error) {
+        if (!(error instanceof InvalidImageError)) throw error;
+        response.status(400).json({ error: error.message });
+        return;
+      }
+    }
+    const result = await saveMessage(request.params.id, response.locals.userId, clientMessageId, body, priceCoins, photo);
     if (result.error === "CONVERSATION_NOT_FOUND") {
       response.status(404).json({ error: "Conversation not found." });
       return;
@@ -128,8 +162,8 @@ export function sendMessage(publishMessage: PublishMessage): RequestHandler<{ id
       response.status(result.error === "INSUFFICIENT_COINS" ? 402 : 409).json({ error, code: result.error });
       return;
     }
-    if (result.message.text !== body) {
-      response.status(409).json({ error: "This clientMessageId was already used for different text." });
+    if (result.message.text !== body || result.message.hasPhoto !== isPhoto) {
+      response.status(409).json({ error: "This clientMessageId was already used for a different message." });
       return;
     }
     if (result.created) {
@@ -280,25 +314,28 @@ function listMessages(conversationId: string, before?: string, after?: string) {
 
 type ChatConversation = { id: string; kind: ConversationKind; firstUserId: string };
 
-async function chatPrice(database: Prisma.TransactionClient) {
-  return (await database.plan.findFirst({
-    where: { isActive: true }, select: { chatCoinsPerMessage: true },
-  }))?.chatCoinsPerMessage ?? null;
+function chatPrices(database: Prisma.TransactionClient) {
+  return database.plan.findFirst({
+    where: { isActive: true },
+    select: { chatCoinsPerMessage: true, photoCoinsPerPhoto: true },
+  });
 }
 
 async function getChatAccess(userId: string) {
-  const [priceCoins, account] = await Promise.all([
-    chatPrice(prisma),
+  const [prices, account] = await Promise.all([
+    chatPrices(prisma),
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { coinBalance: true } }),
   ]);
+  const priceCoins = prices?.chatCoinsPerMessage ?? null;
   return {
+    photoPriceCoins: prices?.photoCoinsPerPhoto ?? null,
     canSend: priceCoins !== null && account.coinBalance >= priceCoins,
     priceCoins,
     balance: account.coinBalance,
   };
 }
 
-async function saveMessage(conversationId: string, senderId: string, clientMessageId: string, text: string, priceCoins: number) {
+async function saveMessage(conversationId: string, senderId: string, clientMessageId: string, text: string, priceCoins: number, photo?: Photo) {
   const key = { conversationId, senderId, clientMessageId };
   const where = { conversationId_senderId_clientMessageId: key };
 
@@ -316,7 +353,8 @@ async function saveMessage(conversationId: string, senderId: string, clientMessa
       const existing = await transaction.message.findUnique({ where });
       if (existing) return { message: existing, created: false, conversation } as const;
 
-      const currentPrice = await chatPrice(transaction);
+      const prices = await chatPrices(transaction);
+      const currentPrice = (photo ? prices?.photoCoinsPerPhoto : prices?.chatCoinsPerMessage) ?? null;
       if (currentPrice === null) return { error: "CHAT_PRICE_UNAVAILABLE" } as const;
       if (currentPrice !== priceCoins) return { error: "CHAT_PRICE_CHANGED" } as const;
       const debit = await transaction.user.updateMany({
@@ -330,7 +368,12 @@ async function saveMessage(conversationId: string, senderId: string, clientMessa
         data: { lastSequence: { increment: 1 } },
         select: { lastSequence: true },
       });
-      const message = await transaction.message.create({ data: { ...key, text, chargedCoins: currentPrice, sequence: lastSequence } });
+      const message = await transaction.message.create({
+        data: {
+          ...key, text, chargedCoins: currentPrice, sequence: lastSequence,
+          ...(photo && { hasPhoto: true, photo: { create: photo } }),
+        },
+      });
       return {
         message,
         conversation,
