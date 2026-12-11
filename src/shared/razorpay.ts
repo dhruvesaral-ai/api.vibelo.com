@@ -1,17 +1,17 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { InputError } from "./enquiry-support.js";
 
-export function razorpayTestCredentials() {
+export function razorpayCredentials() {
   const keyId = process.env.RAZORPAY_KEY_ID?.trim();
   const secret = process.env.RAZORPAY_KEY_SECRET?.trim();
-  return keyId?.startsWith("rzp_test_") && secret ? { keyId, secret } : null;
+  return keyId && /^(rzp_test_|rzp_live_).+/.test(keyId) && secret ? { keyId, secret } : null;
 }
 
-type Credentials = NonNullable<ReturnType<typeof razorpayTestCredentials>>;
+type Credentials = NonNullable<ReturnType<typeof razorpayCredentials>>;
 
-export function requireRazorpayTestCredentials(): Credentials {
-  const credentials = razorpayTestCredentials();
-  if (!credentials) throw new InputError("Test checkout is unavailable.", 503);
+export function requireRazorpayCredentials(): Credentials {
+  const credentials = razorpayCredentials();
+  if (!credentials) throw new InputError("Checkout is unavailable.", 503);
   return credentials;
 }
 
@@ -29,7 +29,7 @@ export async function razorpayRequest<T>(credentials: Credentials, path: string,
   if (!response.ok) {
     await response.body?.cancel();
     console.error("Razorpay request failed", response.status);
-    throw new InputError("Could not reach test checkout. Try again shortly.", 502);
+    throw new InputError("Could not reach checkout. Try again shortly.", 502);
   }
   return await response.json() as T;
 }

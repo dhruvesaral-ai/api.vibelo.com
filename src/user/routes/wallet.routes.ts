@@ -4,7 +4,7 @@ import type { CoinPurchase } from "../../generated/prisma/client.js";
 import { id, InputError, operationErrors, record } from "../../shared/enquiry-support.js";
 import { prisma } from "../../shared/prisma.js";
 import {
-  razorpayRequest, razorpayTestCredentials, requireRazorpayTestCredentials, validCheckoutSignature,
+  razorpayRequest, razorpayCredentials, requireRazorpayCredentials, validCheckoutSignature,
 } from "../../shared/razorpay.js";
 import { requireSession } from "../require-session.js";
 
@@ -27,14 +27,22 @@ async function creditCapturedPayment(purchase: CoinPurchase, payment: Payment) {
     throw new InputError("The payment does not match this order.", 400);
   }
   if (payment.status !== "captured" || payment.amount_refunded !== 0) return false;
-  const credited = await prisma.coinPurchase.updateMany({
-    where: { id: purchase.id, creditedAt: null },
-    data: { creditedAt: new Date(), razorpayPaymentId: payment.id },
+  return prisma.$transaction(async transaction => {
+    const credited = await transaction.coinPurchase.updateMany({
+      where: { id: purchase.id, creditedAt: null },
+      data: { creditedAt: new Date(), razorpayPaymentId: payment.id },
+    });
+    if (credited.count) {
+      await transaction.user.update({
+        where: { id: purchase.userId },
+        data: { coinBalance: { increment: purchase.coinAmount } },
+      });
+      return true;
+    }
+    const existing = await transaction.coinPurchase.findUniqueOrThrow({ where: { id: purchase.id } });
+    if (existing.razorpayPaymentId !== payment.id) throw new InputError("This order already has a credited payment.", 409);
+    return Boolean(existing.creditedAt);
   });
-  if (credited.count) return true;
-  const existing = await prisma.coinPurchase.findUniqueOrThrow({ where: { id: purchase.id } });
-  if (existing.razorpayPaymentId !== payment.id) throw new InputError("This order already has a credited payment.", 409);
-  return Boolean(existing.creditedAt);
 }
 
 export const walletRoutes = Router();
@@ -43,9 +51,8 @@ walletRoutes.use(requireSession);
 walletRoutes.get("/", async (_request, response) => {
   const userId: string = response.locals.userId;
   const credited = { userId, creditedAt: { not: null } };
-  const [account, coins, purchases, pending, chatDebits] = await Promise.all([
+  const [account, purchases, pending, chatDebits] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { coinBalance: true } }),
-    prisma.coinPurchase.aggregate({ where: credited, _sum: { coinAmount: true } }),
     prisma.coinPurchase.findMany({
       where: credited, orderBy: { creditedAt: "desc" }, take: 100,
       select: { ...openPurchaseFields, amountPaise: true, creditedAt: true },
@@ -60,11 +67,11 @@ walletRoutes.get("/", async (_request, response) => {
       select: { id: true, chargedCoins: true, createdAt: true },
     }),
   ]);
-  response.json({ balance: account.coinBalance, testBalance: coins._sum.coinAmount ?? 0, purchases, pending, chatDebits, testCheckoutEnabled: Boolean(razorpayTestCredentials()) });
+  response.json({ balance: account.coinBalance, purchases, pending, chatDebits, checkoutEnabled: Boolean(razorpayCredentials()) });
 });
 
 walletRoutes.post("/orders", async (request, response) => {
-  const credentials = requireRazorpayTestCredentials();
+  const credentials = requireRazorpayCredentials();
   const subscriptionId = id(record(request.body).subscriptionId);
   const userId: string = response.locals.userId;
   const bundle = await prisma.subscription.findUnique({ where: { id: subscriptionId, isActive: true } });
@@ -90,7 +97,7 @@ walletRoutes.post("/orders", async (request, response) => {
 });
 
 walletRoutes.post("/orders/:id/verify", async (request, response) => {
-  const credentials = requireRazorpayTestCredentials();
+  const credentials = requireRazorpayCredentials();
   const { paymentId, orderId, signature } = record(request.body);
   const purchase = await prisma.coinPurchase.findUniqueOrThrow({
     where: { id: id(request.params.id), userId: response.locals.userId },
@@ -106,7 +113,7 @@ walletRoutes.post("/orders/:id/verify", async (request, response) => {
 });
 
 walletRoutes.post("/orders/:id/reconcile", async (request, response) => {
-  const credentials = requireRazorpayTestCredentials();
+  const credentials = requireRazorpayCredentials();
   const purchase = await prisma.coinPurchase.findUniqueOrThrow({
     where: { id: id(request.params.id), userId: response.locals.userId },
   });

@@ -34,19 +34,23 @@ Run `npm run db:deploy` to create the pricing catalog and load the starter INR r
 
 Chat is priced at ₹5 for 10 user-side messages per conversation. Voice and video rates are per connected minute. A photo pack's quantity counts successful sends. All API prices are integer paise. The catalog displays offers and rates. Checkout, entitlements, and call metering are separate features.
 
-## Razorpay Test Mode
+## Razorpay checkout
 
-Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in the backend environment.
-The wallet endpoints require the coin purchase migration and an active coin bundle.
-Set automatic payment capture in the Razorpay test dashboard. The app submits the
-SDK signature to the backend, and **Check** can reconcile an unconfirmed order
-if the app closes or the payment is captured later. Test credits appear separately
-from spendable coins.
+Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` to test credentials in development
+and live credentials in production. Use the matching Razorpay dashboard to enable
+automatic capture. Checkout credits captured payments to the spendable wallet.
+
+Stop the previous backend before applying the coin purchase backfill, then start
+the updated backend. The backfill adds previously credited purchases to the
+wallet. Deploy the updated app against the updated wallet API.
+
+The app submits the SDK signature to the backend. **Check** can reconcile an
+unconfirmed order if the app closes or the payment is captured later.
 
 Endpoints for signed-in users
 
-- `GET /api/wallet` reads test credits and unconfirmed orders.
-- `POST /api/wallet/orders` creates a test order from a bundle ID.
+- `GET /api/wallet` reads the spendable balance, purchase history, and unconfirmed orders.
+- `POST /api/wallet/orders` creates an order from a bundle ID.
 - `POST /api/wallet/orders/:id/verify` checks the checkout signature and captured payment.
 - `POST /api/wallet/orders/:id/reconcile` checks an order directly with Razorpay.
 
