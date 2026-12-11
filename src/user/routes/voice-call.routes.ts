@@ -5,6 +5,7 @@ import {
   getVoiceCall,
   handleVoiceCallAction,
   issueVoiceCallToken,
+  reportCallPresence,
   startVoiceCall,
   validateVoiceCallId,
 } from "../controllers/voice-call.controller.js";
@@ -25,6 +26,7 @@ export function createVoiceCallRoutes(notifyVoiceInvite: NotifyVoiceInvite) {
   router.post("/:id/decline", validateVoiceCallId, handleVoiceCallAction("decline"));
   router.post("/:id/end", validateVoiceCallId, handleVoiceCallAction("end"));
   router.post("/:id/token", validateVoiceCallId, issueVoiceCallToken);
+  router.post("/:id/presence", validateVoiceCallId, reportCallPresence);
 
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
     console.error("Voice call request failed", error instanceof Error ? error.name : "");

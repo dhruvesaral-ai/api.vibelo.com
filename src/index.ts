@@ -6,6 +6,7 @@ import { apiGroups, chatSocketExample } from "./docs/api.js";
 import { prisma } from "./shared/prisma.js";
 import { attachChatSockets } from "./realtime/chat.js";
 import { mountApiRoutes } from "./routes/index.js";
+import { startCallBillingWorker } from "./shared/call-billing.js";
 
 const app = express();
 const server = createServer(app);
@@ -17,6 +18,7 @@ app.get("/docs", (_request, response) => response.json({ apiGroups, chatSocketEx
 app.get("/health", getHealth);
 app.get("/ready", getReadiness);
 mountApiRoutes(app, publishMessage, notifyVoiceInvite);
+const stopCallBilling = startCallBillingWorker();
 
 server.listen(config.port, () => {
   console.log(`API listening on http://localhost:${config.port}`);
@@ -25,6 +27,7 @@ server.listen(config.port, () => {
 function shutdown(): void {
   void io.close(async (error) => {
     try {
+      await stopCallBilling();
       await prisma.$disconnect();
       if (error) throw error;
     } catch (shutdownError) {

@@ -51,7 +51,7 @@ walletRoutes.use(requireSession);
 walletRoutes.get("/", async (_request, response) => {
   const userId: string = response.locals.userId;
   const credited = { userId, creditedAt: { not: null } };
-  const [account, purchases, pending, chatDebits] = await Promise.all([
+  const [account, purchases, pending, chatDebits, chargedCalls] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { coinBalance: true } }),
     prisma.coinPurchase.findMany({
       where: credited, orderBy: { creditedAt: "desc" }, take: 100,
@@ -66,8 +66,18 @@ walletRoutes.get("/", async (_request, response) => {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
       select: { id: true, chargedCoins: true, createdAt: true, hasPhoto: true },
     }),
+    prisma.voiceCall.findMany({
+      where: { callerId: userId, chargedMinutes: { gt: 0 }, connectedAt: { not: null } },
+      orderBy: [{ connectedAt: "desc" }, { id: "desc" }], take: 100,
+      select: { id: true, media: true, connectedAt: true, chargedMinutes: true, rateCoins: true },
+    }),
   ]);
-  response.json({ balance: account.coinBalance, purchases, pending, chatDebits, checkoutEnabled: Boolean(razorpayCredentials()) });
+  const callDebits = chargedCalls.map(call => ({
+    id: call.id, media: call.media, createdAt: call.connectedAt,
+    chargedMinutes: call.chargedMinutes, rateCoins: call.rateCoins,
+    chargedCoins: call.chargedMinutes * (call.rateCoins ?? 0),
+  }));
+  response.json({ balance: account.coinBalance, purchases, pending, chatDebits, callDebits, checkoutEnabled: Boolean(razorpayCredentials()) });
 });
 
 walletRoutes.post("/orders", async (request, response) => {

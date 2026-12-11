@@ -143,10 +143,31 @@ model VoiceCall {
   createdAt  DateTime        @default(now())
   acceptedAt DateTime?
   endedAt    DateTime?
+  rateCoins      Int?
+  reservedCoins  Int       @default(0)
+  chargedMinutes Int       @default(0)
+  connectedAt    DateTime?
+  paidThroughAt  DateTime?
+  billingDueAt   DateTime?
+  callerSeenAt   DateTime?
+  calleeSeenAt   DateTime?
+  endReason      String?
   caller     User            @relation("VoiceCaller", fields: [callerId], references: [id], onDelete: Cascade)
   callee     User            @relation("VoiceCallee", fields: [calleeId], references: [id], onDelete: Cascade)
+  minuteCharges CallMinuteCharge[]
 
   @@index([calleeId, status, expiresAt])
+  @@index([billingDueAt])
+}
+
+model CallMinuteCharge {
+  callId    String   @db.Uuid
+  minute    Int
+  coins     Int
+  createdAt DateTime @default(now())
+  call      VoiceCall @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@id([callId, minute])
 }
 
 model CreatorProfile {

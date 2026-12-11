@@ -4,11 +4,17 @@ import agora from "agora-token";
 import type { NotifyVoiceInvite } from "../../realtime/chat.js";
 import { config } from "../../config.js";
 import { sendPushToUser } from "../../shared/push.js";
-import type { CallMedia, Prisma } from "../../generated/prisma/client.js";
+import type { CallMedia, Prisma, VoiceCall } from "../../generated/prisma/client.js";
+import { callAccessUntil, createPrepaidCall, updateCallBilling } from "../../shared/call-billing.js";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const agoraCredential = /^[0-9a-f]{32}$/i;
 const tokenLifetimeSeconds = 120;
+
+function callView(call: VoiceCall) {
+  const { callerSeenAt, calleeSeenAt, billingDueAt, reservedCoins, ...view } = call;
+  return { ...view, authorizedUntil: callAccessUntil(call), serverTime: new Date() };
+}
 
 export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite, media: CallMedia = "VOICE"): RequestHandler => async (request, response) => {
   const { appId, appCertificate } = config.agora;
@@ -24,11 +30,18 @@ export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite, media: Call
     return;
   }
 
-  const call = await createVoiceCall(callerId, calleeId, media);
-  if (!call) {
-    response.status(404).json({ error: "Active creator not found." });
+  const result = await createPrepaidCall(callerId, calleeId, media);
+  if (!result.call) {
+    const errors = {
+      creator_unavailable: [404, "Active creator not found."],
+      rate_unavailable: [409, "Call rates are unavailable."],
+      insufficient_balance: [402, "You need enough coins for the first minute."],
+    } as const;
+    const [status, error] = errors[result.error];
+    response.status(status).json({ error, code: result.error });
     return;
   }
+  const { call } = result;
   void notifyVoiceInvite(call.calleeId).catch(error => {
     console.error("Voice invite delivery failed", error instanceof Error ? error.name : "");
   });
@@ -42,12 +55,13 @@ export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite, media: Call
   }).catch(error => {
     console.error("Voice invite push failed", error instanceof Error ? error.name : "");
   });
-  response.status(201).json({ call });
+  response.status(201).json({ call: callView(call) });
 };
 
 export const getIncomingVoiceCalls: RequestHandler = async (_request, response) => {
   response.json({
-    calls: await listIncomingVoiceCalls(response.locals.userId, _request.query.includeVideo === "true"),
+    calls: (await listIncomingVoiceCalls(response.locals.userId, _request.query.includeVideo === "true"))
+      .map(({ caller, ...call }) => ({ ...callView(call), caller })),
   });
 };
 
@@ -84,6 +98,7 @@ export const getCallHistory: RequestHandler = async (request, response) => {
     ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
     select: {
       id: true, media: true, status: true, createdAt: true, acceptedAt: true, endedAt: true,
+      connectedAt: true, endReason: true, rateCoins: true, chargedMinutes: true,
       caller: { select: historyPeerSelect },
       callee: { select: historyPeerSelect },
     },
@@ -91,18 +106,20 @@ export const getCallHistory: RequestHandler = async (request, response) => {
   const calls = records.slice(0, pageSize).map(({ caller, callee, ...call }) => {
     const outgoing = caller.id === userId;
     const peer = outgoing ? callee : caller;
-    const status = call.acceptedAt ? "Completed"
+    const connectedAt = call.rateCoins === null ? call.acceptedAt : call.connectedAt;
+    const status = connectedAt ? "Completed"
       : call.status === "DECLINED" ? "Declined"
-      : call.status === "ENDED" ? "Cancelled" : "Missed";
+      : call.status === "ENDED" && call.endReason !== "UNANSWERED" ? "Cancelled" : "Missed";
     return {
       id: call.id,
       media: call.media,
       direction: outgoing ? "outgoing" : "incoming",
       status,
       createdAt: call.createdAt,
-      durationSeconds: call.acceptedAt && call.endedAt
-        ? Math.max(0, Math.floor((+call.endedAt - +call.acceptedAt) / 1000))
+      durationSeconds: connectedAt && call.endedAt
+        ? Math.max(0, Math.floor((+call.endedAt - +connectedAt) / 1000))
         : null,
+      coinsSpent: outgoing && call.rateCoins !== null ? call.chargedMinutes * call.rateCoins : null,
       peer: {
         id: peer.id,
         displayName: peer.displayName,
@@ -125,27 +142,42 @@ export const validateVoiceCallId: RequestHandler<{ id: string }> = (request, res
 };
 
 export const getVoiceCall: RequestHandler<{ id: string }> = async (request, response) => {
-  const call = await findVoiceCall(request.params.id, response.locals.userId);
-  if (!call) {
+  const result = await updateCallBilling(request.params.id, { type: "read" }, response.locals.userId);
+  if (!result) {
     response.status(404).json({ error: "Voice call not found." });
     return;
   }
-  response.json({ call });
+  response.json({ call: callView(result.call) });
+};
+
+export const reportCallPresence: RequestHandler<{ id: string }> = async (request, response) => {
+  const connected = request.body?.connected;
+  if (typeof connected !== "boolean") {
+    response.status(400).json({ error: "Specify whether the other participant is connected." });
+    return;
+  }
+  const result = await updateCallBilling(request.params.id, {
+    type: "presence", userId: response.locals.userId, connected,
+  });
+  if (!result) {
+    response.status(404).json({ error: "Call not found." });
+    return;
+  }
+  response.json({ call: callView(result.call) });
 };
 
 export function handleVoiceCallAction(action: "accept" | "decline" | "end"): RequestHandler<{ id: string }> {
   return async (request, response) => {
     const id = request.params.id;
     const userId: string = response.locals.userId;
-    const [updated] = await changeVoiceCall(id, userId, action);
-    if (updated) {
-      response.json({ call: updated });
+    const result = await updateCallBilling(id, { type: action, userId });
+    if (!result) {
+      response.status(404).json({ error: "Voice call not found." });
       return;
     }
-
-    const call = await findVoiceCall(id, userId);
-    if (!call) {
-      response.status(404).json({ error: "Voice call not found." });
+    const call = callView(result.call);
+    if (result.applied || (action === "end" && call.status === "ENDED")) {
+      response.json({ call });
       return;
     }
     response.status(409).json({ error: "The call cannot perform this action.", call });
@@ -154,13 +186,15 @@ export function handleVoiceCallAction(action: "accept" | "decline" | "end"): Req
 
 export const issueVoiceCallToken: RequestHandler<{ id: string }> = async (request, response) => {
   const userId: string = response.locals.userId;
-  const call = await findVoiceCall(request.params.id, userId);
-  if (!call) {
+  const result = await updateCallBilling(request.params.id, { type: "read" }, userId);
+  if (!result) {
     response.status(404).json({ error: "Voice call not found." });
     return;
   }
 
-  const seconds = Math.min(tokenLifetimeSeconds, Math.floor((+call.expiresAt - Date.now()) / 1000));
+  const { call } = result;
+  const authorizedUntil = callAccessUntil(call);
+  const seconds = Math.min(tokenLifetimeSeconds, Math.floor(+authorizedUntil / 1000) - Math.floor(Date.now() / 1000));
   if (call.status !== "ACCEPTED" || seconds < 1) {
     response.status(409).json({ error: "The call is inactive." });
     return;
@@ -179,25 +213,8 @@ export const issueVoiceCallToken: RequestHandler<{ id: string }> = async (reques
   );
   if (!token) throw new Error("Agora token generation failed.");
 
-  response.json({ appId, channel, uid, token, expiresInSeconds: seconds });
+  response.json({ appId, channel, uid, token, expiresInSeconds: seconds, authorizedUntil });
 };
-
-const ringingMs = 60_000;
-const maxCallMs = 60 * 60_000;
-
-function createVoiceCall(callerId: string, calleeId: string, media: CallMedia) {
-  return prisma.$transaction(async transaction => {
-    const creator = await transaction.creatorProfile.findUnique({
-      where: { userId: calleeId, isActive: true },
-      select: { userId: true },
-    });
-    if (!creator) return null;
-
-    return transaction.voiceCall.create({
-      data: { callerId, calleeId, media, expiresAt: new Date(Date.now() + ringingMs) },
-    });
-  });
-}
 
 function listIncomingVoiceCalls(calleeId: string, includeVideo: boolean) {
   return prisma.voiceCall.findMany({
@@ -211,39 +228,4 @@ function listIncomingVoiceCalls(calleeId: string, includeVideo: boolean) {
     take: 20,
     include: { caller: { select: { displayName: true, avatarUrl: true } } },
   });
-}
-
-function findVoiceCall(id: string, userId: string) {
-  return prisma.voiceCall.findUnique({
-    where: { id, OR: [{ callerId: userId }, { calleeId: userId }] },
-  });
-}
-
-function changeVoiceCall(id: string, userId: string, action: "accept" | "decline" | "end") {
-  const now = new Date();
-
-  switch (action) {
-    case "accept":
-      return prisma.voiceCall.updateManyAndReturn({
-        where: { id, calleeId: userId, status: "RINGING", expiresAt: { gt: now } },
-        data: { status: "ACCEPTED", acceptedAt: now, expiresAt: new Date(+now + maxCallMs) },
-      });
-    case "decline":
-      return prisma.voiceCall.updateManyAndReturn({
-        where: { id, calleeId: userId, status: "RINGING", expiresAt: { gt: now } },
-        data: { status: "DECLINED", endedAt: now },
-      });
-    case "end":
-      return prisma.voiceCall.updateManyAndReturn({
-        where: {
-          id,
-          expiresAt: { gt: now },
-          OR: [
-            { callerId: userId, status: { in: ["RINGING", "ACCEPTED"] } },
-            { calleeId: userId, status: "ACCEPTED" },
-          ],
-        },
-        data: { status: "ENDED", endedAt: now },
-      });
-  }
 }
