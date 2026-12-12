@@ -134,6 +134,7 @@ enum CallMedia {
 }
 
 model VoiceCall {
+  notificationReadAt DateTime?
   id         String          @id @default(uuid()) @db.Uuid
   callerId   String          @db.Uuid
   calleeId   String          @db.Uuid
@@ -259,6 +260,7 @@ model Conversation {
 }
 
 model Message {
+  notificationReadAt DateTime?
   hasPhoto       Boolean      @default(false)
   photo          MessagePhoto?
   chargedCoins   Int          @default(0)

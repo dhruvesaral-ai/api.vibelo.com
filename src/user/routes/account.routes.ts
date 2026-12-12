@@ -1,6 +1,6 @@
 import { Router, type ErrorRequestHandler } from "express";
 import { getGoogleConfig, getMe, listPeople, logout, refreshSession, signInWithGoogle, updateCreator, updateMe } from "../controllers/account.controller.js";
-import { registerPushToken, unregisterPushToken } from "../controllers/notification.controller.js";
+import { listNotifications, markNotificationsRead, registerPushToken, unregisterPushToken } from "../controllers/notification.controller.js";
 import { requireSession } from "../require-session.js";
 import { listDiscoveryCreators } from "../controllers/discovery.controller.js";
 
@@ -15,6 +15,8 @@ accountRoutes.get("/me", requireSession, getMe);
 accountRoutes.patch("/me", requireSession, updateMe);
 accountRoutes.post("/me/avatar", requireSession, uploadProfileAvatar);
 accountRoutes.put("/me/creator", requireSession, updateCreator);
+accountRoutes.get("/me/notifications", requireSession, listNotifications);
+accountRoutes.post("/me/notifications/read", requireSession, markNotificationsRead);
 accountRoutes.put("/me/push-tokens", requireSession, registerPushToken);
 accountRoutes.delete("/me/push-tokens", requireSession, unregisterPushToken);
 accountRoutes.get("/people", requireSession, listPeople);
