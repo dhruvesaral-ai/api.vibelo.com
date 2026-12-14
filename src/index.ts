@@ -20,7 +20,7 @@ app.get("/ready", getReadiness);
 mountApiRoutes(app, publishMessage, notifyVoiceInvite);
 const stopCallBilling = startCallBillingWorker();
 
-server.listen(config.port, () => {
+server.listen({ port: config.port, host: process.env.HOST?.trim() || undefined }, () => {
   console.log(`API listening on http://localhost:${config.port}`);
 });
 

@@ -1,0 +1,106 @@
+name: Vibelo backend CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_POSTGRES_URL: postgresql://ci:ci@127.0.0.1:5432/vibelo_ci
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install and build
+        run: |
+          corepack yarn@1.22.22 install --frozen-lockfile --production=false --non-interactive
+          corepack yarn@1.22.22 build
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: vibelo-api-production
+      cancel-in-progress: false
+    env:
+      VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+      VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+    steps:
+      - name: Deploy over SSH
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${VPS_SSH_PRIVATE_KEY:?Add VPS_SSH_PRIVATE_KEY to GitHub Actions secrets}"
+          : "${VPS_SSH_KNOWN_HOSTS:?Add VPS_SSH_KNOWN_HOSTS to GitHub Actions secrets}"
+          umask 077
+          trap 'rm -f -- "$RUNNER_TEMP/vibelo_key" "$RUNNER_TEMP/vibelo_known_hosts"' EXIT
+          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/vibelo_key"
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/vibelo_known_hosts"
+          ssh -i "$RUNNER_TEMP/vibelo_key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/vibelo_known_hosts" \
+            -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+            vibelo-api@129.121.134.79 "bash -s -- $GITHUB_SHA" <<'DEPLOY'
+          set -euo pipefail
+          export PATH=/opt/vibelo-node/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          export GIT_TERMINAL_PROMPT=0
+          app=/srv/vibelo-api
+          sha=$1
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          cd "$app"
+          test -r .env
+          mkdir -p releases
+          exec 9>releases/deploy.lock
+          flock -n 9
+
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          if [[ "$(git rev-parse origin/main)" != "$sha" ]]; then
+            echo 'A newer commit is on main. Skipping this deployment.'
+            exit 0
+          fi
+
+          release=$(mktemp -d "$app/releases/$sha.XXXXXX")
+          git archive "$sha" | tar -x -C "$release"
+          ln -s "$app/.env" "$release/.env"
+          cd "$release"
+          yarn install --frozen-lockfile --production=false --non-interactive
+          yarn build
+          yarn db:deploy
+
+          cd "$app"
+          previous=''
+          if [[ -L dist ]]; then
+            previous=$(readlink dist)
+          elif [[ -d dist ]]; then
+            previous=$(mktemp -d "$app/releases/initial.XXXXXX")
+            mv -T dist "$previous"
+          fi
+          ln -s "$release/dist" "$release/next-dist"
+          mv -Tf "$release/next-dist" "$app/dist"
+
+          if ! sudo -n /usr/bin/systemctl restart vibelo-api.service ||
+             ! curl --fail --silent --show-error --retry 10 --retry-all-errors \
+               --retry-delay 2 --max-time 5 http://127.0.0.1:3100/ready; then
+            if [[ -n "$previous" ]]; then
+              ln -s "$previous" "$release/previous-dist"
+              mv -Tf "$release/previous-dist" "$app/dist"
+              sudo -n /usr/bin/systemctl restart vibelo-api.service
+            fi
+            echo 'Release failed readiness. Applied database migrations remain in place.' >&2
+            exit 1
+          fi
+          printf '\nDeployed %s\n' "$sha"
+          DEPLOY
