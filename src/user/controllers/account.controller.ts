@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { RequestHandler } from "express";
+import type { Request, RequestHandler, Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { config } from "../../config.js";
 import { Prisma, Gender, OnboardingStep } from "../../generated/prisma/client.js";
@@ -13,6 +13,8 @@ const refreshMs = 30 * 24 * 60 * 60_000;
 const creatorSummary = {
   select: {
     isActive: true,
+    isOnline: true,
+    mediaReady: true,
     upiId: true,
     bankAccountHolder: true,
     bankAccountNumber: true,
@@ -20,7 +22,8 @@ const creatorSummary = {
     bankName: true,
   },
 } as const;
-const userProfile = {
+export const userProfile = {
+  role: true,
   id: true, displayName: true, dateOfBirth: true, gender: true, avatarUrl: true, vibe: true,
   email: true, city: true, shortBio: true, languages: true, location: true,
   onboardingStep: true, onboardingCompletedAt: true, createdAt: true, creatorProfile: creatorSummary,
@@ -28,6 +31,8 @@ const userProfile = {
 
 type CreatorProfileRow = {
   isActive: boolean;
+  isOnline: boolean;
+  mediaReady: boolean;
   upiId: string | null;
   bankAccountHolder: string | null;
   bankAccountNumber: string | null;
@@ -44,6 +49,8 @@ function serializeOwnerCreatorProfile(profile: CreatorProfileRow | null) {
   if (!profile) return null;
   return {
     isActive: profile.isActive,
+    isOnline: profile.isOnline,
+    mediaReady: profile.mediaReady,
     upiId: profile.upiId,
     bankDetails: profile.bankAccountNumber && profile.bankAccountHolder && profile.bankIfsc
       ? {
@@ -56,14 +63,14 @@ function serializeOwnerCreatorProfile(profile: CreatorProfileRow | null) {
   };
 }
 
-function serializeOwnerUser<T extends { creatorProfile: CreatorProfileRow | null }>(user: T) {
+export function serializeOwnerUser<T extends { creatorProfile: CreatorProfileRow | null }>(user: T) {
   return {
     ...user,
     creatorProfile: serializeOwnerCreatorProfile(user.creatorProfile),
   };
 }
 
-function sessionTokens(now: Date, expiresAt = new Date(+now + refreshMs)) {
+export function sessionTokens(now: Date, expiresAt = new Date(+now + refreshMs)) {
   const accessToken = randomBytes(32).toString("base64url");
   const refreshToken = randomBytes(32).toString("base64url");
   const accessExpiresAt = new Date(Math.min(+now + accessMs, +expiresAt));
@@ -81,7 +88,7 @@ export const getGoogleConfig: RequestHandler = (_request, response) => {
   response.json({ webClientId: config.google.webClientId ?? null, iosClientId: config.google.iosClientId ?? null });
 };
 
-export const signInWithGoogle: RequestHandler = async (request, response) => {
+async function googleSignIn(request: Request, response: Response, adminOnly: boolean) {
   const idToken: unknown = request.body?.idToken;
   if (typeof idToken !== "string" || !idToken || idToken.length > 8192) {
     response.status(400).json({ error: "Provide a Google ID token." });
@@ -112,6 +119,10 @@ export const signInWithGoogle: RequestHandler = async (request, response) => {
   const where = { provider_providerSubject: identity };
   const select = { user: { select: userProfile } };
   let account = await prisma.authIdentity.findUnique({ where, select });
+  if (adminOnly && account?.user.role !== "admin") {
+    response.status(403).json({ error: "This Google account has not been assigned the Admin role." });
+    return;
+  }
   if (!account) {
     try {
       account = await prisma.authIdentity.create({
@@ -128,7 +139,10 @@ export const signInWithGoogle: RequestHandler = async (request, response) => {
   const tokens = sessionTokens(new Date());
   await prisma.authSession.create({ data: { userId: user.id, ...tokens.storage } });
   response.json({ user: serializeOwnerUser(user), ...tokens.publicTokens });
-};
+}
+
+export const signInWithGoogle: RequestHandler = (request, response) => googleSignIn(request, response, false);
+export const signInAsAdmin: RequestHandler = (request, response) => googleSignIn(request, response, true);
 
 export const refreshSession: RequestHandler = async (request, response) => {
   const refreshToken: unknown = request.body?.refreshToken;
@@ -226,6 +240,9 @@ export const updateMe: RequestHandler = async (request, response) => {
       },
     });
     if (!completeOnboarding || updated.onboardingCompletedAt) return updated;
+    if (updated.creatorProfile?.isActive && !updated.creatorProfile.mediaReady) {
+      throw new IncompleteOnboardingError();
+    }
     if (!updated.displayName?.trim() || !updated.gender || !updated.dateOfBirth ||
         !adultBirthDate(updated.dateOfBirth.toISOString().slice(0, 10)) ||
         (!(name && gender && dateOfBirth) &&
@@ -346,13 +363,18 @@ export const updateCreator: RequestHandler = async (request, response) => {
 
 export const listPeople: RequestHandler = async (request, response) => {
   const userId: string = response.locals.userId;
+  if (await prisma.creatorProfile.findUnique({ where: { userId, isActive: true }, select: { userId: true } })) {
+    return void response.status(403).json({ error: "Creator accounts can access customers through their chats." });
+  }
   const creatorsOnly = request.query.creators === "true";
   const sentByViewer = { some: { senderId: userId } };
   const people = await prisma.user.findMany({
     where: {
       id: { not: userId },
       onboardingCompletedAt: { not: null },
-      ...(creatorsOnly && { creatorProfile: { isActive: true } }),
+      ...(creatorsOnly
+        ? { creatorProfile: { isActive: true, mediaReady: true } }
+        : { NOT: { creatorProfile: { isActive: true } } }),
     },
     select: {
       id: true, displayName: true, avatarUrl: true, vibe: true,

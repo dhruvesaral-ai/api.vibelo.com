@@ -34,6 +34,7 @@ export const startVoiceCall = (notifyVoiceInvite: NotifyVoiceInvite, media: Call
   if (!result.call) {
     const errors = {
       creator_unavailable: [404, "Active creator not found."],
+      creator_cannot_call: [403, "Creators can answer customer calls but cannot start calls."],
       rate_unavailable: [409, "Call rates are unavailable."],
       insufficient_balance: [402, "You need enough coins for the first minute."],
     } as const;
@@ -86,6 +87,12 @@ export const getCallHistory: RequestHandler = async (request, response) => {
       { OR: [{ status: { in: ["ENDED", "DECLINED"] } }, { expiresAt: { lte: new Date() } }] },
     ],
   };
+  if (await prisma.creatorProfile.findUnique({
+    where: { userId, isActive: true }, select: { userId: true },
+  })) {
+    where.calleeId = userId;
+    where.caller = { NOT: { creatorProfile: { isActive: true } } };
+  }
   if (cursor && !await prisma.voiceCall.findFirst({ where: { ...where, id: cursor }, select: { id: true } })) {
     response.status(400).json({ error: "Invalid history cursor." });
     return;
@@ -221,6 +228,7 @@ function listIncomingVoiceCalls(calleeId: string, includeVideo: boolean) {
     where: {
       calleeId,
       media: includeVideo ? undefined : "VOICE",
+      caller: { NOT: { creatorProfile: { isActive: true } } },
       status: "RINGING",
       expiresAt: { gt: new Date() },
     },

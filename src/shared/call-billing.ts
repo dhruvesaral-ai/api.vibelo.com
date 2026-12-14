@@ -28,8 +28,12 @@ async function reserve(tx: Prisma.TransactionClient, callerId: string, coins: nu
 
 export function createPrepaidCall(callerId: string, calleeId: string, media: CallMedia) {
   return prisma.$transaction(async tx => {
+    if (await tx.creatorProfile.findUnique({
+      where: { userId: callerId, isActive: true }, select: { userId: true },
+    })) return { error: "creator_cannot_call" } as const;
     const creator = await tx.creatorProfile.findUnique({
-      where: { userId: calleeId, isActive: true },
+      where: { userId: calleeId, isActive: true, mediaReady: true, isOnline: true,
+        user: { onboardingCompletedAt: { not: null } } },
       select: { userId: true },
     });
     if (!creator) return { error: "creator_unavailable" } as const;

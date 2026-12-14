@@ -24,13 +24,17 @@ export function mountApiRoutes(app: Express, publishMessage: Parameters<typeof c
     response.set("Access-Control-Allow-Origin", "*");
     if (request.method === "OPTIONS") {
       response.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE");
-      response.set("Access-Control-Allow-Headers", "Content-Type");
+      response.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
       response.status(204).end();
       return;
     }
     next();
   });
   app.use(json());
+  app.get("/api/auth/config", (_request, response, next) => {
+    response.set("Access-Control-Allow-Origin", "*");
+    next();
+  });
   app.use(pricingRoutes);
   app.use("/api/wallet", walletRoutes);
   app.use("/api/voice-calls", createVoiceCallRoutes(notifyVoiceInvite));

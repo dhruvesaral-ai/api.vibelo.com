@@ -1,5 +1,8 @@
 import { Router } from "express";
 import { operationErrors } from "../../shared/enquiry-support.js";
+import { signInAsAdmin } from "../../user/controllers/account.controller.js";
+import { requireSession } from "../../user/require-session.js";
+import { prisma } from "../../shared/prisma.js";
 import { createSubscription, getActivePlan, listAdminSubscriptions, publishPlan, updateSubscription } from "../../shared/pricing-catalog.js";
 import { getCreatorMedia, removeCreatorVoice, updateCreatorMedia, uploadCreatorPhoto, uploadCreatorVoice } from "../controllers/creator-media.controller.js";
 import {
@@ -11,6 +14,15 @@ adminRoutes.use((_request, response, next) => {
   response.set("Cache-Control", "no-store");
   next();
 });
+adminRoutes.post("/login", signInAsAdmin);
+adminRoutes.use(requireSession, async (_request, response, next) => {
+  const admin = await prisma.user.findUnique({
+    where: { id: response.locals.userId, role: "admin" }, select: { id: true },
+  });
+  if (!admin) return void response.status(403).json({ error: "Admin access is required." });
+  next();
+});
+adminRoutes.get("/session", (_request, response) => { response.sendStatus(204); });
 
 adminRoutes.get("/enquiries", listEnquiries);
 adminRoutes.get("/enquiries/:id", getEnquiry);

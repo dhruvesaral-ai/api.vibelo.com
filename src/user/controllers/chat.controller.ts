@@ -77,7 +77,7 @@ export const getConversation: RequestHandler<{ id: string }> = async (request, r
     response.status(404).json({ error: "Conversation not found." });
     return;
   }
-  const access = await getChatAccess(userId);
+  const access = await getChatAccess(userId, conversation.kind === "CREATOR" && conversation.secondUserId === userId);
   response.json({
     conversation,
     ...access,
@@ -131,7 +131,7 @@ export function sendMessage(publishMessage: PublishMessage, isPhoto = false): Re
       return;
     }
 
-    if (typeof priceCoins !== "number" || !Number.isSafeInteger(priceCoins) || priceCoins < 1) {
+    if (typeof priceCoins !== "number" || !Number.isSafeInteger(priceCoins) || priceCoins < 0) {
       response.status(400).json({ error: "Provide the current coin price for this message." });
       return;
     }
@@ -174,7 +174,7 @@ export function sendMessage(publishMessage: PublishMessage, isPhoto = false): Re
         console.error("Chat push failed", error instanceof Error ? error.name : "");
       });
     }
-    const access = await getChatAccess(response.locals.userId);
+    const access = await getChatAccess(response.locals.userId, result.conversation.kind === "CREATOR" && result.conversation.secondUserId === response.locals.userId);
     response.status(result.created ? 201 : 200).json({ message: result.message, access });
   };
 }
@@ -226,7 +226,12 @@ const conversationDetails = {
 } satisfies Prisma.ConversationInclude;
 
 function visibleTo(userId: string) {
-  return { OR: [{ firstUserId: userId }, { secondUserId: userId }] };
+  const customer = { NOT: { creatorProfile: { isActive: true } } };
+  return { OR: [
+    { kind: "DIRECT", firstUser: customer, secondUser: customer, OR: [{ firstUserId: userId }, { secondUserId: userId }] },
+    { kind: "CREATOR", firstUser: customer, secondUser: { creatorProfile: { isActive: true } },
+      OR: [{ firstUserId: userId }, { secondUserId: userId }] },
+  ] } satisfies Prisma.ConversationWhereInput;
 }
 
 function listConversations(userId: string, before: string | undefined, query: string) {
@@ -253,9 +258,15 @@ function findConversation(id: string, userId: string) {
 }
 
 async function openConversation(userId: string, peerId: string, requestedKind?: ConversationKind) {
+  if (await prisma.creatorProfile.findUnique({ where: { userId, isActive: true }, select: { userId: true } })) {
+    const conversation = await prisma.conversation.findFirst({
+      where: { ...visibleTo(userId), kind: "CREATOR", firstUserId: peerId, secondUserId: userId },
+    });
+    return conversation ? { conversation } as const : { error: "PEER_NOT_FOUND" } as const;
+  }
   const peer = await prisma.user.findUnique({
     where: { id: peerId },
-    select: { creatorProfile: { select: { isActive: true } } },
+    select: { creatorProfile: { select: { isActive: true, mediaReady: true } }, onboardingCompletedAt: true },
   });
   if (!peer) return { error: "PEER_NOT_FOUND" } as const;
 
@@ -267,23 +278,22 @@ async function openConversation(userId: string, peerId: string, requestedKind?: 
     const existingDirect = await prisma.conversation.findUnique({
       where: { kind_firstUserId_secondUserId: directPair },
     });
-    if (existingDirect) return { conversation: existingDirect } as const;
+    if (existingDirect && !peer.creatorProfile?.isActive) return { conversation: existingDirect } as const;
   }
 
   const kind: ConversationKind = requestedKind ?? (peer.creatorProfile?.isActive ? "CREATOR" : "DIRECT");
+  if (kind === "DIRECT" && peer.creatorProfile?.isActive) {
+    return { error: "CREATOR_CHAT_REQUIRED" } as const;
+  }
   const [firstUserId, secondUserId] = kind === "DIRECT" ? [userId, peerId].sort() : [userId, peerId];
   const pair = { kind, firstUserId, secondUserId };
   const where = { kind_firstUserId_secondUserId: pair };
   const existing = await prisma.conversation.findUnique({ where });
   if (existing) return { conversation: existing } as const;
 
-  if (kind === "CREATOR" && !peer.creatorProfile?.isActive) {
+  if (kind === "CREATOR" && (!peer.creatorProfile?.isActive || !peer.creatorProfile.mediaReady || !peer.onboardingCompletedAt)) {
     return { error: "PEER_NOT_FOUND" } as const;
   }
-  if (kind === "DIRECT" && peer.creatorProfile?.isActive) {
-    return { error: "CREATOR_CHAT_REQUIRED" } as const;
-  }
-
   try {
     const conversation = await prisma.conversation.upsert({ where, create: pair, update: {} });
     return { conversation } as const;
@@ -321,14 +331,14 @@ function chatPrices(database: Prisma.TransactionClient) {
   });
 }
 
-async function getChatAccess(userId: string) {
+async function getChatAccess(userId: string, creatorReply: boolean) {
   const [prices, account] = await Promise.all([
     chatPrices(prisma),
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { coinBalance: true } }),
   ]);
-  const priceCoins = prices?.chatCoinsPerMessage ?? null;
+  const priceCoins = creatorReply ? 0 : prices?.chatCoinsPerMessage ?? null;
   return {
-    photoPriceCoins: prices?.photoCoinsPerPhoto ?? null,
+    photoPriceCoins: creatorReply ? 0 : prices?.photoCoinsPerPhoto ?? null,
     canSend: priceCoins !== null && account.coinBalance >= priceCoins,
     priceCoins,
     balance: account.coinBalance,
@@ -349,15 +359,19 @@ async function saveMessage(conversationId: string, senderId: string, clientMessa
         FOR UPDATE
       `;
       if (!conversation) return { error: "CONVERSATION_NOT_FOUND" } as const;
+      if (!await transaction.conversation.findUnique({
+        where: { id: conversationId, ...visibleTo(senderId) }, select: { id: true },
+      })) return { error: "CONVERSATION_NOT_FOUND" } as const;
 
       const existing = await transaction.message.findUnique({ where });
       if (existing) return { message: existing, created: false, conversation } as const;
 
-      const prices = await chatPrices(transaction);
-      const currentPrice = (photo ? prices?.photoCoinsPerPhoto : prices?.chatCoinsPerMessage) ?? null;
+      const creatorReply = conversation.kind === "CREATOR" && conversation.secondUserId === senderId;
+      const prices = creatorReply ? null : await chatPrices(transaction);
+      const currentPrice = creatorReply ? 0 : (photo ? prices?.photoCoinsPerPhoto : prices?.chatCoinsPerMessage) ?? null;
       if (currentPrice === null) return { error: "CHAT_PRICE_UNAVAILABLE" } as const;
       if (currentPrice !== priceCoins) return { error: "CHAT_PRICE_CHANGED" } as const;
-      const debit = await transaction.user.updateMany({
+      const debit = currentPrice === 0 ? { count: 1 } : await transaction.user.updateMany({
         where: { id: senderId, coinBalance: { gte: currentPrice } },
         data: { coinBalance: { decrement: currentPrice } },
       });

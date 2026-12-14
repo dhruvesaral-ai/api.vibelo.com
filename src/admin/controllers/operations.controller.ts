@@ -2,6 +2,7 @@ import type { RequestHandler } from "express";
 import { CreatorEnquiryStatus, Gender, OnboardingStep, Prisma, UserRole } from "../../generated/prisma/client.js";
 import { prisma } from "../../shared/prisma.js";
 import { adultBirthDate } from "../../shared/onboarding.js";
+import { creatorPhone } from "../../shared/creator-phone.js";
 import { choice, enquiryFields, id, InputError, record, string } from "../../shared/enquiry-support.js";
 
 const pageSize = 30;
@@ -58,7 +59,7 @@ const adminUserSelect = {
   id: true, role: true, displayName: true, dateOfBirth: true, gender: true, avatarUrl: true, vibe: true,
   city: true, shortBio: true, languages: true,
   onboardingCompletedAt: true, createdAt: true,
-  creatorProfile: { select: { isActive: true, isOnline: true } },
+  creatorProfile: { select: { isActive: true, isOnline: true, loginPhone: true, mediaReady: true } },
   creatorEnquiry: { select: { id: true } },
   identities: { select: { provider: true } },
 } satisfies Prisma.UserSelect;
@@ -94,6 +95,8 @@ export const getUser: RequestHandler<{ id: string }> = async (request, response)
       creatorProfile: creatorProfile && {
         isActive: creatorProfile.isActive,
         isOnline: creatorProfile.isOnline,
+        loginPhone: creatorProfile.loginPhone,
+        mediaReady: creatorProfile.mediaReady,
         payoutFields: {
           upiId: Boolean(creatorProfile.upiId),
           bankAccountHolder: Boolean(creatorProfile.bankAccountHolder),
@@ -153,6 +156,10 @@ function saveUser(creating: boolean): RequestHandler {
     const enquiryId = body.enquiryId === undefined ? undefined : id(body.enquiryId);
     const userId = creating ? undefined : id(request.params.id);
     const creatorEnabled = body.creatorEnabled;
+    const loginPhone = body.creatorPhone === undefined ? undefined
+      : body.creatorPhone === null ? null : creatorPhone(body.creatorPhone);
+    if (body.creatorPhone != null && !loginPhone) throw new InputError("Enter a valid 10-digit Indian creator number.");
+    if (body.creatorPhone !== undefined && creatorEnabled !== true) throw new InputError("Enable creator access to set a login number.");
     const isOnline = body.isOnline;
     if (isOnline !== undefined && typeof isOnline !== "boolean") {
       throw new InputError("Online status must be a boolean.");
@@ -193,14 +200,27 @@ function saveUser(creating: boolean): RequestHandler {
         });
       }
       if (creatorEnabled === true) {
+        const before = await db.creatorProfile.findUnique({ where: { userId: account.id } });
+        if (isOnline === true && !before?.mediaReady) {
+          throw new InputError("Add at least two photos and a voice intro before going online.", 409);
+        }
+        if (loginPhone && await db.creatorProfile.findFirst({
+          where: { loginPhone, userId: { not: account.id } }, select: { userId: true },
+        })) throw new InputError("That phone number is already used by another creator.", 409);
         await db.creatorProfile.upsert({
           where: { userId: account.id },
-          create: { userId: account.id, isActive: true, ...(isOnline === undefined ? {} : { isOnline }) },
-          update: { isActive: true, ...(isOnline === undefined ? {} : { isOnline }) },
+          create: { userId: account.id, isActive: true, loginPhone, ...(isOnline === undefined ? {} : { isOnline }) },
+          update: { isActive: true, loginPhone, ...(isOnline === undefined ? {} : { isOnline }) },
           select: { userId: true },
         });
+        if (before?.loginPhone && loginPhone !== undefined && loginPhone !== before.loginPhone) {
+          await db.authSession.updateMany({ where: { userId: account.id, revokedAt: null }, data: { revokedAt: now } });
+        }
       } else if (creatorEnabled === false && !creating) {
-        await db.creatorProfile.updateMany({ where: { userId: account.id }, data: { isActive: false, isOnline: false } });
+        const disabled = await db.creatorProfile.updateMany({ where: { userId: account.id, isActive: true }, data: { isActive: false, isOnline: false } });
+        if (disabled.count) {
+          await db.authSession.updateMany({ where: { userId: account.id, revokedAt: null }, data: { revokedAt: now } });
+        }
       }
       if (enquiryId) {
         const linked = await db.creatorEnquiry.updateMany({

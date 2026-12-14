@@ -12,6 +12,9 @@ function ageInYears(birthDate: Date | null, today: Date) {
 }
 
 export const listDiscoveryCreators: RequestHandler = async (request, response) => {
+  if (await prisma.creatorProfile.findUnique({
+    where: { userId: response.locals.userId, isActive: true }, select: { userId: true },
+  })) return void response.status(403).json({ error: "Creator accounts cannot browse creators." });
   const requested = request.query.creatorId;
   let requestedId: string | undefined;
   if (requested !== undefined) {
@@ -25,6 +28,7 @@ export const listDiscoveryCreators: RequestHandler = async (request, response) =
   const query = {
     where: {
       isActive: true,
+      mediaReady: true,
       user: { id: { not: response.locals.userId, equals: requestedId }, onboardingCompletedAt: { not: null } },
     },
     select: {

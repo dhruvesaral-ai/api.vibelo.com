@@ -5,7 +5,7 @@ import { prisma } from "../../shared/prisma.js";
 import { uploadVoiceSample } from "../../shared/upload-voice-sample.js";
 import { readMediaFile } from "../../user/controllers/profile-avatar.controller.js";
 
-type MediaHandler = RequestHandler<{ id: string }>;
+type MediaHandler = RequestHandler<{ id?: string }>;
 
 const maxPhotos = 5;
 const maxBytes = 4 * 1024 * 1024;
@@ -29,7 +29,7 @@ function orderedPhotos(value: unknown): string[] {
 }
 
 export const getCreatorMedia: MediaHandler = async (request, response) => {
-  response.json({ media: await mediaFor(id(request.params.id)) });
+  response.json({ media: await mediaFor(id(request.params.id ?? response.locals.userId)) });
 };
 
 export const updateCreatorMedia: MediaHandler = async (request, response) => {
@@ -55,7 +55,7 @@ export const updateCreatorMedia: MediaHandler = async (request, response) => {
 
 function uploadCreatorMedia(voice: boolean): MediaHandler {
   return async (request, response) => {
-    const userId = id(request.params.id);
+    const userId = id(request.params.id ?? response.locals.userId);
     const current = await mediaFor(userId);
     if (!voice && current.photoUrls.length >= maxPhotos) {
       throw new InputError("A creator profile can have up to five photos.", 409);
@@ -83,6 +83,26 @@ function uploadCreatorMedia(voice: boolean): MediaHandler {
 
 export const uploadCreatorPhoto = uploadCreatorMedia(false);
 export const uploadCreatorVoice = uploadCreatorMedia(true);
+
+export const setCreatorAvailability: RequestHandler = async (request, response, next) => {
+  try {
+    const online = request.body?.online;
+    if (typeof online !== "boolean") throw new InputError("Specify online status.");
+    const profile = await prisma.creatorProfile.updateManyAndReturn({
+      where: {
+        userId: response.locals.userId, isActive: true,
+        ...(online ? { mediaReady: true, user: { onboardingCompletedAt: { not: null } } } : {}),
+      },
+      data: { isOnline: online },
+      select: { isOnline: true },
+    });
+    if (!profile[0]) throw new InputError("Complete onboarding and add two photos and a voice intro before going online.", 409);
+    response.json(profile[0]);
+  } catch (error) {
+    if (error instanceof InputError) return void response.status(error.status).json({ error: error.message });
+    next(error);
+  }
+};
 
 export const removeCreatorVoice: MediaHandler = async (request, response) => {
   const userId = id(request.params.id);
