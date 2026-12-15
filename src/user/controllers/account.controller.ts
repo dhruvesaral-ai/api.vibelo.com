@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Request, RequestHandler, Response } from "express";
+import type { RequestHandler } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { config } from "../../config.js";
 import { Prisma, Gender, OnboardingStep } from "../../generated/prisma/client.js";
@@ -88,7 +88,7 @@ export const getGoogleConfig: RequestHandler = (_request, response) => {
   response.json({ webClientId: config.google.webClientId ?? null, iosClientId: config.google.iosClientId ?? null });
 };
 
-async function googleSignIn(request: Request, response: Response, adminOnly: boolean) {
+export const signInWithGoogle: RequestHandler = async (request, response) => {
   const idToken: unknown = request.body?.idToken;
   if (typeof idToken !== "string" || !idToken || idToken.length > 8192) {
     response.status(400).json({ error: "Provide a Google ID token." });
@@ -119,10 +119,6 @@ async function googleSignIn(request: Request, response: Response, adminOnly: boo
   const where = { provider_providerSubject: identity };
   const select = { user: { select: userProfile } };
   let account = await prisma.authIdentity.findUnique({ where, select });
-  if (adminOnly && account?.user.role !== "admin") {
-    response.status(403).json({ error: "This Google account has not been assigned the Admin role." });
-    return;
-  }
   if (!account) {
     try {
       account = await prisma.authIdentity.create({
@@ -139,10 +135,7 @@ async function googleSignIn(request: Request, response: Response, adminOnly: boo
   const tokens = sessionTokens(new Date());
   await prisma.authSession.create({ data: { userId: user.id, ...tokens.storage } });
   response.json({ user: serializeOwnerUser(user), ...tokens.publicTokens });
-}
-
-export const signInWithGoogle: RequestHandler = (request, response) => googleSignIn(request, response, false);
-export const signInAsAdmin: RequestHandler = (request, response) => googleSignIn(request, response, true);
+};
 
 export const refreshSession: RequestHandler = async (request, response) => {
   const refreshToken: unknown = request.body?.refreshToken;
