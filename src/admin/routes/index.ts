@@ -3,7 +3,7 @@ import { operationErrors } from "../../shared/enquiry-support.js";
 import { createSubscription, getActivePlan, listAdminSubscriptions, publishPlan, updateSubscription } from "../../shared/pricing-catalog.js";
 import { getCreatorMedia, removeCreatorVoice, updateCreatorMedia, uploadCreatorPhoto, uploadCreatorVoice } from "../controllers/creator-media.controller.js";
 import {
-  createUser, deleteEnquiry, getEnquiry, getUser, listEnquiries, listUsers, updateEnquiry, updateUser,
+  createUser, deleteEnquiry, getEnquiry, getUser, listCreators, listEnquiries, listUsers, saveCreatorLogin, updateEnquiry, updateUser,
 } from "../controllers/operations.controller.js";
 
 export const adminRoutes = Router();
@@ -16,6 +16,9 @@ adminRoutes.get("/enquiries/:id", getEnquiry);
 adminRoutes.patch("/enquiries/:id", updateEnquiry);
 adminRoutes.delete("/enquiries/:id", deleteEnquiry);
 adminRoutes.get("/users", listUsers);
+adminRoutes.get("/creators", listCreators);
+adminRoutes.post("/creators", saveCreatorLogin);
+adminRoutes.patch("/creators/:id", saveCreatorLogin);
 adminRoutes.get("/users/:id", getUser);
 adminRoutes.post("/users", createUser);
 adminRoutes.patch("/users/:id", updateUser);

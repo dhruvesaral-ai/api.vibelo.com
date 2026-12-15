@@ -237,3 +237,73 @@ function saveUser(creating: boolean): RequestHandler {
 
 export const createUser = saveUser(true);
 export const updateUser = saveUser(false);
+
+const creatorListSelect = {
+  id: true, displayName: true, onboardingCompletedAt: true,
+  creatorProfile: { select: { loginPhone: true, isActive: true, isOnline: true } },
+} satisfies Prisma.UserSelect;
+
+export const listCreators: RequestHandler = async (request, response) => {
+  const query = typeof request.query.q === "string" ? request.query.q.trim() : "";
+  response.json(result(await prisma.user.findMany({
+    ...page(request.query.after),
+    where: {
+      creatorProfile: { isNot: null },
+      ...(query && { OR: [
+        { displayName: { contains: query, mode: "insensitive" } },
+        { creatorProfile: { loginPhone: { contains: query } } },
+      ] }),
+    },
+    select: creatorListSelect,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  })));
+};
+
+export const saveCreatorLogin: RequestHandler = async (request, response) => {
+  const body = record(request.body);
+  const loginPhone = creatorPhone(body.phone);
+  if (!loginPhone) throw new InputError("Enter a valid 10-digit Indian creator number.");
+  const userId = request.params.id === undefined ? undefined : id(request.params.id);
+  const enquiryId = body.enquiryId === undefined ? undefined : id(body.enquiryId);
+
+  let user;
+  try {
+    user = await prisma.$transaction(async db => {
+      let previousPhone: string | null | undefined;
+      if (userId) {
+        const user = await db.user.findUnique({
+          where: { id: userId }, select: { role: true, creatorProfile: { select: { loginPhone: true } } },
+        });
+        if (user?.role !== "user" || (!user.creatorProfile && !enquiryId)) {
+          throw new InputError("Creator account not found.", 404);
+        }
+        previousPhone = user.creatorProfile?.loginPhone;
+      }
+      const creatorId = userId ?? (await db.user.create({ data: {}, select: { id: true } })).id;
+      await db.creatorProfile.upsert({
+        where: { userId: creatorId },
+        create: { userId: creatorId, loginPhone, isActive: true },
+        update: { loginPhone },
+      });
+      if (userId && previousPhone !== loginPhone) {
+        await db.authSession.updateMany({
+          where: { userId, revokedAt: null }, data: { revokedAt: new Date() },
+        });
+      }
+      if (enquiryId) {
+        const linked = await db.creatorEnquiry.updateMany({
+          where: { id: enquiryId, status: "VERIFIED", OR: [{ userId: null }, { userId: creatorId }] },
+          data: { userId: creatorId },
+        });
+        if (!linked.count) throw new InputError("Choose an unlinked, verified enquiry.", 409);
+      }
+      return db.user.findUniqueOrThrow({ where: { id: creatorId }, select: creatorListSelect });
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new InputError("That number is already assigned to a creator.", 409);
+    }
+    throw error;
+  }
+  response.status(userId ? 200 : 201).json({ user });
+};
